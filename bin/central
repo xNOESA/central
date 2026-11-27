@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// central: start Central's server in the background and open it.
+//
+//   central            start if needed, then open the app (or the browser)
+//   central start      start the server if it isn't running
+//   central stop       stop the server (ends terminals running in it)
+//   central restart    stop, then start
+//   central status     is it running, and where
+//   central url        print the sign-in URL
+//   central logs       print the server log
+//   central --browser  open in the browser even when the app is installed
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))))
+const DATA = process.env.CENTRAL_HOME || join(homedir(), '.central-cmd')
+const PORT = Number(process.env.CENTRAL_PORT || 7477)
+const LOG = join(DATA, 'server.log')
+mkdirSync(DATA, { recursive: true, mode: 0o700 })
+
+const token = () => {
+  try {
+    return readFileSync(join(DATA, 'token'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+const url = (next = '') => `http://127.0.0.1:${PORT}/auth?t=${token()}${next ? `&next=${encodeURIComponent(next)}` : ''}`
+
+async function ping() {
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/ping`, { headers: { 'x-central-token': token() }, signal: AbortSignal.timeout(1500) })
+    if (!r.ok) return null
+    return await r.json()
+  } catch {
+    return null
+  }
+}
+
+function needsBuild() {
+  const index = join(ROOT, 'dist', 'index.html')
+  if (!existsSync(index)) return true
+  // Rebuild when any web source is newer than the build.
+  const r = spawnSync('find', [join(ROOT, 'web'), '-type', 'f', '-newer', index, '-print', '-quit'], { encoding: 'utf8' })
+  return Boolean(r.stdout.trim())
+}
+
+function build() {
+  console.log('Building the web app…')
+  const r = spawnSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: ROOT, stdio: 'inherit' })
+  if (r.status !== 0) {
+    console.error('central: the web build failed.')
+    process.exit(1)
+  }
+}
+
+async function start({ quiet = false } = {}) {
+  if (await ping()) {
+    if (!quiet) console.log(`Central is already running on 127.0.0.1:${PORT}.`)
+    return true
+  }
+  if (!existsSync(join(ROOT, 'node_modules'))) {
+    console.error(`central: dependencies are missing. Run \`npm install\` in ${ROOT}.`)
+    process.exit(1)
+  }
+  if (needsBuild()) build()
+  const out = openSync(LOG, 'a')
+  const child = spawn(process.execPath, [join(ROOT, 'server', 'index.ts')], {
+    cwd: ROOT,
+    detached: true,
+    stdio: ['ignore', out, out],
+    env: { ...process.env, CENTRAL_PORT: String(PORT) },
+  })
+  child.unref()
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 200))
+    if (await ping()) {
+      if (!quiet) console.log(`Central started on 127.0.0.1:${PORT} (pid ${child.pid}).`)
+      return true
+    }
+  }
+  console.error(`central: the server didn't start. See ${LOG}`)
+  process.exit(1)
+}
+
+async function stop() {
+  const p = await ping()
+  if (!p) {
+    console.log('Central is not running.')
+    return
+  }
+  await fetch(`http://127.0.0.1:${PORT}/api/shutdown`, { method: 'POST', headers: { 'x-central-token': token() } }).catch(() => {})
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 200))
+    if (!(await ping())) break
+  }
+  console.log('Central stopped.')
+}
+
+function appPath() {
+  for (const p of [join(homedir(), 'Applications', 'Central.app'), '/Applications/Central.app', join(ROOT, 'mac', 'build', 'Central.app')]) if (existsSync(p)) return p
+  return null
+}
+
+const [cmd = 'open', ...rest] = process.argv.slice(2)
+switch (cmd) {
+  case 'start':
+    await start({ quiet: rest.includes('--quiet') })
+    if (rest.includes('--print-url')) console.log(url())
+    break
+  case 'stop':
+    await stop()
+    break
+  case 'restart':
+    await stop()
+    await start()
+    break
+  case 'status': {
+    const p = await ping()
+    console.log(p ? `Central is running on 127.0.0.1:${PORT} (pid ${p.pid}).` : 'Central is not running.')
+    break
+  }
+  case 'url':
+    console.log(url(rest[0]))
+    break
+  case 'logs':
+    try {
+      process.stdout.write(readFileSync(LOG, 'utf8').split('\n').slice(-200).join('\n'))
+    } catch {
+      console.log('No log yet.')
+    }
+    break
+  case 'build':
+    build()
+    break
+  case 'open':
+  case '--browser': {
+    await start({ quiet: true })
+    const app = cmd !== '--browser' && !rest.includes('--browser') ? appPath() : null
+    if (app) spawnSync('open', [app])
+    else spawnSync('open', [url()])
+    break
+  }
+  case 'help':
+  case '--help':
+  case '-h':
+    console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'))
+    break
+  default:
+    console.error(`central: unknown command "${cmd}". Try central help.`)
+    process.exit(2)
+}

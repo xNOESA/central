@@ -1,0 +1,95 @@
+/* Central design tokens: "harbor at dusk".
+   Light is mist over still water; dark is the harbor at night.
+   Terminals stay night-dark in both, a window into the work. */
+
+:root {
+  --font: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* type scale (1.2 minor third around 14px) */
+  --t-xs: 11.5px;
+  --t-sm: 12.5px;
+  --t-base: 14px;
+  --t-md: 16px;
+  --t-lg: 19px;
+  --t-xl: 24px;
+  --t-2xl: 32px;
+  --t-3xl: 44px;
+
+  --r-panel: 16px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --rail-w: 224px;
+
+  color-scheme: light;
+  --bg: #e8edef;
+  --bg-deep: #dde5e8;
+  --surface: rgba(248, 251, 252, 0.72);
+  --surface-solid: #f5f8f9;
+  --raised: #ffffff;
+  --sunken: rgba(27, 38, 50, 0.035);
+  --line: rgba(27, 38, 50, 0.085);
+  --line-strong: rgba(27, 38, 50, 0.16);
+  --ink: #1b2632;
+  --ink-2: #4a5866;
+  --ink-3: #7c8995;
+  --ink-4: #a9b3bc;
+
+  --accent: #4b8a79;
+  --accent-ink: #2f6d5d;
+  --accent-soft: rgba(111, 165, 150, 0.16);
+  --accent-glow: rgba(111, 165, 150, 0.35);
+  --lavender: #7a71b5;
+  --lavender-soft: rgba(154, 146, 200, 0.18);
+  --sand: #a8823a;
+  --sand-fill: #d6b97c;
+  --sand-soft: rgba(214, 185, 124, 0.22);
+  --rose: #bf6863;
+  --rose-fill: #d58a86;
+  --rose-soft: rgba(213, 138, 134, 0.18);
+
+  --shadow-float: 0 1px 1px rgba(27, 38, 50, 0.04), 0 12px 32px -8px rgba(27, 38, 50, 0.18),
+    0 32px 64px -24px rgba(27, 38, 50, 0.16);
+  --shadow-soft: 0 1px 2px rgba(27, 38, 50, 0.05), 0 4px 14px -6px rgba(27, 38, 50, 0.08);
+
+  --term-bg: #141d27;
+  --term-line: rgba(220, 230, 238, 0.08);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121a23;
+  --bg-deep: #0e151c;
+  --surface: rgba(27, 37, 49, 0.66);
+  --surface-solid: #19232e;
+  --raised: #202c39;
+  --sunken: rgba(0, 0, 0, 0.16);
+  --line: rgba(220, 230, 238, 0.07);
+  --line-strong: rgba(220, 230, 238, 0.13);
+  --ink: #dce4ea;
+  --ink-2: #9daab6;
+  --ink-3: #6b7d8e;
+  --ink-4: #47576a;
+
+  --accent: #7db8a7;
+  --accent-ink: #9ccfc0;
+  --accent-soft: rgba(125, 184, 167, 0.13);
+  --accent-glow: rgba(125, 184, 167, 0.3);
+  --lavender: #a69fd8;
+  --lavender-soft: rgba(166, 159, 216, 0.14);
+  --sand: #dcc189;
+  --sand-fill: #c9ab6c;
+  --sand-soft: rgba(217, 190, 132, 0.14);
+  --rose: #e3958f;
+  --rose-fill: #d4837e;
+  --rose-soft: rgba(224, 146, 141, 0.14);
+
+  --shadow-float: 0 1px 1px rgba(0, 0, 0, 0.2), 0 16px 40px -10px rgba(0, 0, 0, 0.55),
+    0 40px 80px -30px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 18px -8px rgba(0, 0, 0, 0.4);
+
+  --term-bg: #0f171f;
+  --term-line: rgba(220, 230, 238, 0.07);
+}

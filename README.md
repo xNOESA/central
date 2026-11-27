@@ -1,0 +1,148 @@
+# Central
+
+A calm control room for agentic development. Central gives one place to see
+every Claude Code session across all your accounts, start and steer them in
+built-in terminals, and configure what they know: context files, MCP servers
+and project plans.
+
+It is a visual layer over [claude-sessions](../claude-sessions) (`cs`): every
+session action goes through `cs`, so its guards (session locks, allowed
+accounts, organization checks) still apply, and the `cs` dashboard and Central
+always agree.
+
+## Run it
+
+```bash
+npm install
+bin/central            # starts the server in the background and opens Central
+```
+
+Or open **Central.app** (in `~/Applications`, built with `npm run app`). The app
+is a native window around the same server.
+
+The server keeps running when you close the window, so terminals and the Claude
+sessions in them carry on. `central stop` (or Settings › Stop server) ends them;
+sessions can be resumed later.
+
+| Command | What it does |
+| --- | --- |
+| `central` | Start if needed, then open the app (or the browser if the app isn't installed) |
+| `central --browser` | Open in the default browser |
+| `central start` / `stop` / `restart` / `status` | Manage the background server |
+| `central url` | Print the sign-in link |
+| `central logs` | Show the server log |
+
+Requirements: macOS, Node 22.18+, and `cs` installed (`go install ./cmd/cs` in
+claude-sessions). The GitHub CLI is optional and used for pull requests.
+
+## What's inside
+
+- **Today**: one sentence on what your agents are doing, who's waiting for
+  you, usage on every account, recent projects, saved workflows and a notes
+  scratchpad. The horizon follows the time of day.
+- **Sessions**: live sessions from `cs`, with state, account, model, context,
+  tasks and cost, plus your whole Claude Code history. Read the latest of any
+  conversation, resume it under any account, or move a running session to
+  another account (including the cross-organization choice: compact first or
+  switch as is).
+- **Terminals**: real terminals (node-pty + xterm.js) with tabs, one, two or
+  four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. They stay
+  alive across reloads. Sessions started from Central run here, and the pane
+  header can move them between accounts.
+- **Projects**: every repo in your project folders, with git state, plan
+  progress (the same discovery `cs` uses), sessions, commits, changed files and
+  pull requests. Each project has a kanban board whose cards can start an agent
+  with one click, a toggleable plan checklist, and its `cs` settings.
+  **Working here now** shows each live session's recently edited files (with
+  branch), its claims and notes, and flags files that more than one session
+  is changing; Today lists those overlaps across all projects. The data comes
+  from `cs coord overview` (see "Sessions working in the same repository" in
+  the claude-sessions README).
+- **Context**: every file Claude loads for global or project scope:
+  CLAUDE.md files and their `@imports`, rules, memory, agents, commands,
+  skills and settings. An always-loaded token budget, an editor with preview,
+  and a visual permissions editor.
+- **MCP servers**: user, local, project and plugin servers across all
+  accounts. A presence grid shows which account has which server. Add, edit,
+  copy between accounts, paste JSON, and run health checks. Writes go through
+  `claude mcp add-json`, never by editing `.claude.json` directly.
+- **Accounts**: every `cs` account with its 5-hour, weekly, per-model and
+  extra-usage meters, cost by model, sign in again, add and remove.
+- **⌘K** opens a command palette for sessions, projects, workflows and actions.
+  ⌘1–⌘7 switch views.
+
+## How it works
+
+```
+Central.app / browser ──HTTP + one WebSocket──▶ server (Node, 127.0.0.1:7477)
+                                                   ├─ cs status --json, cs new/resume/switch, cs account …, cs coord overview
+                                                   ├─ ~/.claude-sessions/state (live session state, every 2s)
+                                                   ├─ ~/.claude/projects (history, transcripts)
+                                                   ├─ claude mcp …, git, gh
+                                                   └─ PTYs for terminals
+```
+
+- **Live state**: the server reads cs's session files every two seconds and
+  runs `cs status --json` every 20 seconds for what cs computes (model costs,
+  plan progress, account meters). Account usage is refreshed every five
+  minutes, as the `cs` dashboard does. This is optional in Settings.
+- **Notifications**: when a session starts waiting for you, Central shows a
+  toast and a macOS notification, and badges the Dock icon.
+- **Data** lives in `~/.central-cmd`: the access token, settings, boards,
+  notes, workflows, a server log, and backups of every file Central edits (in
+  `backups/<date>/`).
+
+## Security
+
+Central can open shells, so its server is locked down:
+
+- it listens on 127.0.0.1 only and rejects any other `Host` (DNS rebinding);
+- requests that rely on the cookie must come from Central's own origin
+  (exactly `http://127.0.0.1:7477`), and changes and WebSockets must say so;
+  other local ports don't count, since cookies aren't separated by port;
+- everything except page loads needs the token (deny by default, any
+  casing or encoding of the path);
+- every API call and the WebSocket need a 256-bit token, held in an HttpOnly,
+  SameSite=Strict cookie that is set by the sign-in link (`central url`); the
+  token is in `~/.central-cmd/token` (mode 0600);
+- file editing is limited to `~/.claude`, `~/.claude-sessions/accounts` and
+  project folders under your home directory, `.md` and `.json` only, with a
+  backup before every write;
+- all rendered markdown (transcripts, CLAUDE.md previews) is sanitized with
+  DOMPurify;
+- launched processes get a clean environment, without the variables of any
+  Claude session Central itself was started from; git runs with
+  `core.fsmonitor` off, and names passed to CLIs can't look like options.
+
+`node scripts/security-check.mjs` checks all of this against a running server.
+
+## Development
+
+```bash
+npm run dev        # API server with restart-on-change + Vite on http://127.0.0.1:5199
+npm run typecheck
+npm run build      # web app → dist/
+npm run app        # build Central.app and install it to ~/Applications
+```
+
+Open `central url` with port 5199 to sign in to the dev server; the cookie is
+shared with the API server. Note that in dev mode the server restarts when a
+server file changes, and that closes open terminals.
+
+`scripts/shot.mjs` takes screenshots of views with your installed Chrome
+(`node scripts/shot.mjs <dir> [--dark] [--base URL] /today /sessions …`).
+
+The server is TypeScript run directly by Node (type stripping), so it uses only
+erasable syntax and imports with `.ts` extensions. The web app is React 18 +
+Vite. Styling is plain CSS with design tokens in `web/src/styles/tokens.css`.
+
+## Known limits
+
+- Terminals live in the server process. Restarting or stopping the server
+  closes them (Claude sessions in them end and can be resumed).
+- A session running in another terminal app can be watched, read and moved
+  between accounts, but not typed into from Central.
+- Terminals use the DOM renderer by default. GPU rendering is a switch in
+  Settings.
+- The transcript format and `get_usage` request are internal to Claude Code,
+  as noted in the claude-sessions README.

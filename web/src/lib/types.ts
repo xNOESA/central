@@ -1,0 +1,121 @@
+// Shapes returned by the Central server (see server/*.ts).
+
+export type SessionState = 'starting' | 'working' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
+
+export interface Session {
+  id: string
+  name: string
+  project: string
+  projectRoot: string
+  cwd: string
+  state: SessionState
+  stateLabel: string
+  profile: string
+  account: string
+  org: string
+  model: string
+  managed: boolean
+  running: boolean
+  wrapperPid: number
+  startedAt: string | null
+  updatedAt: string | null
+  contextPct: number | null
+  costUSD: number | null
+  tasks: { done: number; total: number; current: string; known: boolean }
+  models: string
+  fiveHour: string
+  week: string
+  fiveHourLevel: number
+  weekLevel: number
+  plan: string
+  notAllowed: boolean
+  transcriptPath: string
+  terminalId?: string
+}
+
+export interface UsageBar {
+  label: string
+  pct: number
+  level: number
+  detail: string
+}
+
+export interface Account {
+  name: string
+  label: string
+  email: string
+  org: string
+  plan: string
+  seen: string
+  fiveHour: string
+  week: string
+  resets: string
+  level: number
+  active: number
+  note: string
+  bars: UsageBar[]
+  byModel: { label: string; text: string }[]
+  signedIn: boolean | null
+  configDir: string
+  addedAt: string | null
+}
+
+export interface Status {
+  sessions: Session[]
+  accounts: Account[]
+  csFound: boolean
+  csVersion: string
+  computedAt: number | null
+  usageAt: number | null
+  refreshing: boolean
+  error: string | null
+}
+
+export interface TermInfo {
+  id: string
+  title: string
+  cwd: string
+  kind: 'shell' | 'session' | 'command'
+  pid: number
+  createdAt: number
+  sessionId?: string
+  command: string
+  exited?: { code: number; at: number }
+  cols: number
+  rows: number
+}
+
+export interface HistoryItem {
+  id: string
+  title: string
+  firstPrompt: string
+  cwd: string
+  gitBranch: string
+  path: string
+  size: number
+  modifiedAt: number
+}
+
+export interface Message {
+  role: 'user' | 'assistant' | 'tool'
+  text: string
+  at: string | null
+}
+
+export interface Workflow {
+  id: string
+  name: string
+  command: string
+  cwd: string
+  icon: string
+}
+
+export interface Settings {
+  desktopNotifications: boolean
+  refreshUsage: boolean
+  workspaceRoots: string[]
+  hiddenProjects: string[]
+  defaultClaudeArgs: string
+  defaultAccount: string
+  theme: 'system' | 'light' | 'dark'
+}
