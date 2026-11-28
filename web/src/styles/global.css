@@ -130,6 +130,29 @@ select {
   flex-direction: column;
 }
 
+/* cs is missing or too old: shown above every view until it is fixed. */
+.cs-banner {
+  flex: none;
+  margin: 14px 36px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--rose-soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cs-banner code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .cs-banner {
+    margin: 12px 16px 0;
+  }
+}
+
 .view {
   flex: 1;
   min-height: 0;

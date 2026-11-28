@@ -171,13 +171,6 @@ export default function AccountsView() {
             </Button>
           </div>
         </div>
-        {!status?.csFound && (
-          <Panel>
-            <p className="small" style={{ color: 'var(--rose)' }}>
-              cs (claude-sessions) wasn't found. Install it with <code>go install ./cmd/cs</code> in ~/src/claude-sessions.
-            </p>
-          </Panel>
-        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 16 }}>
           {accounts.map((a) => (
             <AccountBlock key={a.name} a={a} />

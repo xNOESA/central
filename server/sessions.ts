@@ -9,6 +9,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Express } from 'express'
 import { cleanEnv, CS_BIN, CS_HOME, HOME } from './config.ts'
+import { checkCs, csCheck } from './cs.ts'
 import { hub } from './hub.ts'
 import { settings } from './settings.ts'
 import { linkSession, spawnTerminal, terminalForPid } from './terminals.ts'
@@ -72,6 +73,8 @@ export interface Status {
   accounts: Account[]
   csFound: boolean
   csVersion: string
+  csMin: string // the oldest cs Central works with
+  csProblem: string | null // cs missing, unreadable or too old; shown on every view
   computedAt: number | null
   usageAt: number | null
   refreshing: boolean
@@ -88,7 +91,6 @@ let computedAt: number | null = null
 let usageAt: number | null = null
 let refreshing = false
 let lastError: string | null = null
-let csVersion = ''
 let current: Status | null = null
 let lastStates = new Map<string, SessionState>()
 
@@ -224,11 +226,14 @@ function build(): Status {
     }
   })
 
+  const cs = csCheck()
   return {
     sessions,
     accounts,
-    csFound: existsSync(CS_BIN),
-    csVersion,
+    csFound: cs.found,
+    csVersion: cs.version,
+    csMin: cs.min,
+    csProblem: cs.problem,
     computedAt,
     usageAt,
     refreshing,
@@ -262,7 +267,7 @@ function tick() {
 
 async function computeFromCs(withUsage: boolean) {
   if (!existsSync(CS_BIN)) {
-    lastError = 'claude-sessions (cs) was not found. Install it with `go install ./cmd/cs` in ~/src/claude-sessions.'
+    lastError = null // csProblem says so, on every view
     return
   }
   if (withUsage) {
@@ -363,7 +368,9 @@ export function register(app: Express) {
   setInterval(() => slow(false), 20_000)
   setInterval(() => settings().refreshUsage && slow(true), 5 * 60_000)
   setInterval(readSignedIn, 60_000)
-  run(CS_BIN, ['version']).then((r) => (csVersion = r.stdout.trim()))
+  // Re-checked when the binary changes, so an upgrade clears the warning.
+  checkCs().then(tick)
+  setInterval(() => checkCs().then(tick), 5000)
 
   hub.on('hello', (c) => hub.send(c, { t: 'status', status: getStatus() }))
 

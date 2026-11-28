@@ -65,6 +65,8 @@ export interface Status {
   accounts: Account[]
   csFound: boolean
   csVersion: string
+  csMin: string
+  csProblem: string | null
   computedAt: number | null
   usageAt: number | null
   refreshing: boolean
