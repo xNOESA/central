@@ -298,7 +298,11 @@ function OverlapsPanel() {
     (r.Overlaps || []).map((o) => ({
       repo: r,
       o,
-      names: o.Sessions.map((id) => r.Sessions?.find((s) => s.ID === id)?.Name || id.slice(0, 8)),
+      names: o.Sessions.map((id) => {
+        const s = r.Sessions?.find((x) => x.ID === id)
+        if (!s) return id.slice(0, 8)
+        return s.Machine ? `${s.Name} on ${s.Machine}` : s.Name
+      }),
     })),
   )
   if (!rows.length) return null

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { ago } from '../../lib/format'
 
-export interface CoordEdit { Repo: string; Worktree: string; Branch: string; Rel: string; At: string }
+/** Machine and Place are set for work on another machine (through a cs hub). */
+export interface CoordEdit { Repo: string; Worktree: string; Branch: string; Rel: string; At: string; Machine?: string; Place?: string }
 export interface CoordClaim { Session: string; Pattern: string; Note: string; At: string }
-export interface CoordNote { Session: string; Name: string; Text: string; At: string }
-export interface CoordSession { ID: string; Name: string; Who: string; Profile: string; State: string; Edits: CoordEdit[] | null; Claims: CoordClaim[] | null }
+export interface CoordNote { Session: string; Name: string; Text: string; At: string; Machine?: string }
+export interface CoordSession { ID: string; Name: string; Who: string; Profile: string; State: string; Machine?: string; Edits: CoordEdit[] | null; Claims: CoordClaim[] | null }
 export interface CoordOverlap { Rel: string; Sessions: string[]; Branches: string[] | null }
 export interface CoordRepo { Repo: string; Name: string; Sessions: CoordSession[] | null; Overlaps: CoordOverlap[] | null; Notes: CoordNote[] | null }
 
@@ -56,7 +57,11 @@ export function WorkingHere({ root }: { root: string }) {
   const sessions = repo?.Sessions || []
   const overlaps = repo?.Overlaps || []
   const notes = repo?.Notes || []
-  const nameOf = (id: string) => sessions.find((s) => s.ID === id)?.Name || id.slice(0, 8)
+  const nameOf = (id: string) => {
+    const s = sessions.find((x) => x.ID === id)
+    if (!s) return id.slice(0, 8)
+    return s.Machine ? `${s.Name} on ${s.Machine}` : s.Name
+  }
   if (repos === null && !error) return null
   if (error && !repos?.length) {
     return (
@@ -101,11 +106,15 @@ export function WorkingHere({ root }: { root: string }) {
             <div key={s.ID} className="co-sess">
               <div className="co-sess-head">
                 <span className="truncate">{s.Name}</span>
-                <span className="xs muted truncate">{[s.Who, s.State].filter(Boolean).join(' · ')}</span>
+                <span className="xs muted truncate">{[s.Who, s.Machine && `on ${s.Machine}`, s.State].filter(Boolean).join(' · ')}</span>
               </div>
               {edits.length === 0 && !(s.Claims || []).length && <div className="xs muted co-line">No edits yet.</div>}
               {shown.map((e) => (
-                <div key={e.Worktree + e.Rel} className="co-line" title={`${e.Rel}\n${worktreeLabel(e.Repo, e.Worktree)}`}>
+                <div
+                  key={(e.Machine || '') + e.Worktree + e.Rel}
+                  className="co-line"
+                  title={`${e.Rel}\n${e.Machine ? `${e.Place || ''} on ${e.Machine}` : worktreeLabel(e.Repo, e.Worktree)}`}
+                >
                   <span className={`mono xs truncate grow ${overlapping.has(e.Rel) ? 'co-hot' : ''}`}>{e.Rel}</span>
                   {e.Branch && <span className="chip co-branch">{e.Branch}</span>}
                   <span className="xs muted num">{ago(e.At)}</span>
@@ -133,7 +142,8 @@ export function WorkingHere({ root }: { root: string }) {
             <div key={n.Session + n.At} className="co-line">
               <span className="xs muted num">{ago(n.At)}</span>
               <span className="xs">
-                <strong>{n.Name}</strong>: {n.Text}
+                <strong>{n.Name}</strong>
+                {n.Machine ? ` on ${n.Machine}` : ''}: {n.Text}
               </span>
             </div>
           ))}
