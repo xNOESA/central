@@ -81,7 +81,7 @@ Central's Settings).
 ```bash
 mkdir -p ~/src && cd ~/src
 git clone https://github.com/xNOESA/claude-sessions.git
-git clone <central-cmd repository URL> central-cmd
+git clone https://github.com/xNOESA/central.git central-cmd
 ```
 
 ## 3. Install cs
