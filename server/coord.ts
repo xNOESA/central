@@ -3,9 +3,10 @@
 // that more than one session is changing.
 import type { Express } from 'express'
 import { CS_BIN, HOME } from './config.ts'
+import { csCheck } from './cs.ts'
 import { run } from './util.ts'
 
-export interface CoordEdit { Repo: string; Worktree: string; Branch: string; Rel: string; At: string }
+export interface CoordEdit { Repo: string; Worktree: string; Branch: string; Rel: string; At: string; Machine?: string; Place?: string }
 export interface CoordClaim { Session: string; Repo: string; Pattern: string; Note: string; At: string }
 export interface CoordNote { Session: string; Name: string; Repo: string; Text: string; At: string }
 export interface CoordSession { ID: string; Name: string; Who: string; Profile: string; State: string; Edits: CoordEdit[] | null; Claims: CoordClaim[] | null }
@@ -16,10 +17,14 @@ let cache: { at: number; data: CoordRepo[]; error: string | null } = { at: 0, da
 let inflight: Promise<void> | null = null
 
 async function refresh() {
+  if (csCheck().problem) {
+    // Missing or too old: the banner on every view says what to do.
+    cache = { at: Date.now(), data: [], error: null }
+    return
+  }
   const r = await run(CS_BIN, ['coord', 'overview'], { cwd: HOME, timeout: 15_000 })
   if (r.code !== 0) {
-    // An older cs has no `coord`: say so once, keep the last reading.
-    cache = { ...cache, at: Date.now(), error: /usage|unknown|coord/i.test(r.stderr) ? 'Update cs to see who is working where (go install ./cmd/cs).' : r.stderr.trim() }
+    cache = { ...cache, at: Date.now(), error: r.stderr.trim().replace(/^cs: /, '') || 'cs coord overview failed' }
     return
   }
   try {

@@ -36,8 +36,10 @@ sessions can be resumed later.
 | `central url` | Print the sign-in link |
 | `central logs` | Show the server log |
 
-Requirements: macOS, Node 22.18+, and `cs` installed (`go install ./cmd/cs` in
-claude-sessions). The GitHub CLI is optional and used for pull requests.
+Requirements: macOS, Node 22.18+, and `cs` 0.2.0 or newer (`make install` in
+claude-sessions). Central checks `cs version` when it starts and whenever the
+binary changes, and shows a banner on every view while `cs` is missing or too
+old. The GitHub CLI is optional and used for pull requests.
 
 ## What's inside
 

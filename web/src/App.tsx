@@ -168,6 +168,11 @@ export default function App() {
     <div className="app">
       <Rail />
       <main className="main">
+        {status?.csProblem && (
+          <div className="cs-banner" role="alert">
+            <InlineCode text={status.csProblem} />
+          </div>
+        )}
         <Suspense
           fallback={
             <div className="empty" style={{ flex: 1 }}>
@@ -183,5 +188,14 @@ export default function App() {
       {newSession && <NewSessionDialog initial={newSession} />}
       <Toasts />
     </div>
+  )
+}
+
+/** Renders `backticked` spans as code. */
+function InlineCode({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>))}
+    </>
   )
 }
