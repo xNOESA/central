@@ -54,7 +54,9 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Terminals**: real terminals (node-pty + xterm.js) with tabs, one, two or
   four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. They stay
   alive across reloads. Sessions started from Central run here, and the pane
-  header can move them between accounts.
+  header shows the session's account usage (5 hours and week) and can move it
+  to another account. Links in terminals, including the hyperlinks Claude Code
+  prints, open in your default browser (http and https only).
 - **Projects**: every repo in your project folders, with git state, plan
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent
@@ -74,6 +76,8 @@ old. The GitHub CLI is optional and used for pull requests.
   `claude mcp add-json`, never by editing `.claude.json` directly.
 - **Accounts**: every `cs` account with its 5-hour, weekly, per-model and
   extra-usage meters, cost by model, sign in again, add and remove.
+- **Usage at a glance**: the foot of the sidebar shows every account's
+  5-hour and weekly usage on every view, amber from 75% and red from 90%.
 - **⌘K** opens a command palette for sessions, projects, workflows and actions.
   ⌘1–⌘7 switch views.
 

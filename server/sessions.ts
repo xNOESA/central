@@ -12,7 +12,7 @@ import { cleanEnv, CS_BIN, CS_HOME, HOME } from './config.ts'
 import { checkCs, csCheck } from './cs.ts'
 import { hub } from './hub.ts'
 import { settings } from './settings.ts'
-import { linkSession, spawnTerminal, terminalForPid } from './terminals.ts'
+import { earlyExit, killTerminal, lastLine, linkSession, spawnTerminal, terminalForPid } from './terminals.ts'
 import { isAlive, readJSON, run } from './util.ts'
 
 export type SessionState = 'starting' | 'working' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
@@ -394,7 +394,7 @@ export function register(app: Express) {
     res.json(startSession(b))
   })
 
-  app.post('/api/sessions/:id/resume', (req, res) => {
+  app.post('/api/sessions/:id/resume', async (req, res) => {
     const s = findSession(req.params.id)
     const b = req.body || {}
     if (b.account && !ACCOUNT.test(String(b.account))) return res.status(400).json({ error: 'Not an account name.' })
@@ -411,6 +411,14 @@ export function register(app: Express) {
       sessionId: req.params.id,
       argv,
     })
+    // cs refuses some resumes at once (no such session, already open
+    // elsewhere). Say why, instead of leaving a terminal that has already
+    // ended and looks just like the one the user clicked in.
+    const ended = await earlyExit(t.id, 1500)
+    if (ended && ended.code !== 0) {
+      killTerminal(t.id)
+      return res.status(409).json({ error: lastLine(ended.output) || `cs resume ended with code ${ended.code}` })
+    }
     setTimeout(tick, 1500)
     res.json(t)
   })

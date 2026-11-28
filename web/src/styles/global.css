@@ -318,6 +318,80 @@ select {
   white-space: nowrap;
 }
 
+/* Account usage at the foot of the rail: visible from every view. */
+.rail-usage {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rail-usage-head,
+.rail-usage-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 4px 10px;
+  border-radius: var(--r-ctl);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.rail-usage-head {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  font-weight: 560;
+  padding-bottom: 0;
+}
+.rail-usage-row:hover,
+.rail-usage-head:hover {
+  background: var(--sunken);
+}
+.rail-usage-name {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-usage-name.active {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* "5h ▬▬ 10%   wk ▬▬ 75%" on one line */
+.rail-usage-meters {
+  display: grid;
+  grid-template-columns: auto 1fr 28px auto 1fr 28px;
+  align-items: center;
+  column-gap: 5px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.rail-usage-meters .k {
+  color: var(--ink-3);
+}
+.rail-usage-meters .k + .meter + .v + .k {
+  margin-left: 4px;
+}
+.rail-usage-meters .meter {
+  height: 4px;
+}
+.rail-usage-meters .v {
+  color: var(--ink-3);
+  text-align: right;
+}
+.rail-usage-meters .v.l1 {
+  color: var(--sand);
+}
+.rail-usage-meters .v.l2 {
+  color: var(--rose);
+}
+
 .rail-foot {
   display: flex;
   gap: 4px;
@@ -950,6 +1024,7 @@ kbd,
 }
 .term-overlay {
   position: absolute;
+  z-index: 20; /* above xterm's own layers (helpers, decorations, scrollbar) */
   left: 50%;
   bottom: 18px;
   transform: translateX(-50%);

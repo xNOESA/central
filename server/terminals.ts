@@ -1,6 +1,7 @@
 // Terminals are PTYs owned by the server, so they survive page reloads and
 // closing the window. Each keeps a bounded scrollback that is replayed to
 // any client that attaches.
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import type { Express } from 'express'
 import * as pty from 'node-pty'
@@ -147,6 +148,46 @@ export function killTerminal(id: string) {
   return true
 }
 
+/**
+ * Waits up to ms for a terminal's process to end. Returns its exit code and
+ * the last of its output when it did (a command that failed at once), or
+ * null while it is still running.
+ */
+export function earlyExit(id: string, ms: number): Promise<{ code: number; output: string } | null> {
+  return new Promise((resolve) => {
+    const start = Date.now()
+    const check = () => {
+      const t = terms.get(id)
+      if (!t) return resolve(null)
+      if (t.exited) return resolve({ code: t.exited.code, output: t.chunks.join('').slice(-2000) })
+      if (Date.now() - start >= ms) return resolve(null)
+      setTimeout(check, 100)
+    }
+    check()
+  })
+}
+
+/** The last meaningful line of terminal output, without colours or cs's prefix. */
+export function lastLine(output: string) {
+  const plain = output.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
+  const lines = plain.split('\n').map((l) => l.trim()).filter(Boolean)
+  return (lines[lines.length - 1] || '').replace(/^cs: /, '').slice(0, 300)
+}
+
+/** Opens an http(s) link in the default browser (the Central app cannot open new windows itself). */
+export function openLink(raw: unknown): boolean {
+  if (typeof raw !== 'string' || raw.length > 4096) return false
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return false
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+  execFile('/usr/bin/open', [u.href], { env: cleanEnv() }, () => {})
+  return true
+}
+
 export function writeTerminal(id: string, data: string) {
   const t = terms.get(id)
   if (t && !t.exited) t.proc.write(data)
@@ -210,5 +251,9 @@ export function register(app: Express) {
   })
   app.delete('/api/terminals/:id', (req, res) => {
     res.json({ ok: killTerminal(req.params.id) })
+  })
+  app.post('/api/open', (req, res) => {
+    if (!openLink(req.body?.url)) return res.status(400).json({ error: 'Only http and https links can be opened.' })
+    res.json({ ok: true })
   })
 }

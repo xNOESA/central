@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { navigate, useRoute } from '../lib/router'
 import { applyTheme, getState, setState, useStore } from '../lib/store'
 import { StateDot } from './ui'
+import { RailUsage } from './Usage'
 
 export const NAV: { view: string; label: string; icon: ReactNode; key: string }[] = [
   { view: 'today', label: 'Today', icon: <Sunrise size={17} />, key: '1' },
@@ -80,6 +81,8 @@ export function Rail() {
           </button>
         ))}
       </div>
+
+      <RailUsage />
 
       <div className="rail-foot">
         <a href="#/settings" className="btn quiet icon" title="Settings" aria-current={route.view === 'settings' ? 'page' : undefined}>
