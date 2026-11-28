@@ -378,6 +378,21 @@ select {
 .rail-usage-meters .k + .meter + .v + .k {
   margin-left: 4px;
 }
+/* Fable's weekly limit: its own line, the meter across both columns. */
+.rail-usage-meters .k.fable,
+.rail-usage-meters .k + .meter + .v + .k.fable {
+  grid-column: 1;
+  margin-left: 0;
+  margin-top: 3px;
+}
+.rail-usage-meters .k.fable + .meter {
+  grid-column: 2 / 6;
+  margin-top: 3px;
+}
+.rail-usage-meters .k.fable + .meter + .v {
+  grid-column: 6;
+  margin-top: 3px;
+}
 .rail-usage-meters .meter {
   height: 4px;
 }

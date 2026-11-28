@@ -54,7 +54,7 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Terminals**: real terminals (node-pty + xterm.js) with tabs, one, two or
   four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. They stay
   alive across reloads. Sessions started from Central run here, and the pane
-  header shows the session's account usage (5 hours and week) and can move it
+  header shows the session's account usage (5 hours, week and Fable) and can move it
   to another account. Links in terminals, including the hyperlinks Claude Code
   prints, open in your default browser (http and https only).
 - **Projects**: every repo in your project folders, with git state, plan
@@ -77,7 +77,8 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Accounts**: every `cs` account with its 5-hour, weekly, per-model and
   extra-usage meters, cost by model, sign in again, add and remove.
 - **Usage at a glance**: the foot of the sidebar shows every account's
-  5-hour and weekly usage on every view, amber from 75% and red from 90%.
+  5-hour and weekly usage, and its weekly Fable limit when it has one, on
+  every view, amber from 75% and red from 90%.
 - **⌘K** opens a command palette for sessions, projects, workflows and actions.
   ⌘1–⌘7 switch views.
 

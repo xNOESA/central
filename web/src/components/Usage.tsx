@@ -28,6 +28,12 @@ function windowOf(a: Account, bar: '5h' | '7d', text: string) {
   return { pct: p, level: b?.level ?? levelOf(p), detail: b?.detail || '' }
 }
 
+/** The account's weekly Fable limit, when its plan has one. */
+function fableOf(a: Account | undefined) {
+  const b = a?.bars.find((x) => x.label.toLowerCase() === 'fable')
+  return b ? { pct: b.pct, level: b.level, detail: b.detail } : null
+}
+
 const show = (p: number | null) => (p === null ? '—' : `${Math.round(p)}%`)
 
 /** 5-hour and weekly usage for every account, at the foot of the rail. */
@@ -42,10 +48,12 @@ export function RailUsage() {
       {groupAccounts(accounts).map(({ names, a }) => {
         const five = windowOf(a, '5h', a.fiveHour)
         const week = windowOf(a, '7d', a.week)
+        const fable = fableOf(a)
         const tip = [
           `${names.join(' · ')}${a.email ? ` (${a.email})` : ''}`,
           `5 hours: ${show(five.pct)}${five.detail ? `, ${five.detail}` : ''}`,
           `Week: ${show(week.pct)}${week.detail ? `, ${week.detail}` : ''}`,
+          fable ? `Fable (week): ${show(fable.pct)}${fable.detail ? `, ${fable.detail}` : ''}` : '',
           a.active ? `${a.active} running` : '',
         ]
           .filter(Boolean)
@@ -60,6 +68,13 @@ export function RailUsage() {
               <span className="k">wk</span>
               <Meter pct={week.pct} level={week.level} label={`${names[0]} week`} />
               <span className={`v l${week.level}`}>{show(week.pct)}</span>
+              {fable && (
+                <>
+                  <span className="k fable">Fable</span>
+                  <Meter pct={fable.pct} level={fable.level} label={`${names[0]} Fable`} />
+                  <span className={`v l${fable.level}`}>{show(fable.pct)}</span>
+                </>
+              )}
             </span>
           </button>
         )
@@ -74,12 +89,21 @@ export function PaneUsage({ session }: { session: Session }) {
   const a = accounts.find((x) => x.name === session.profile)
   const five = a ? windowOf(a, '5h', a.fiveHour) : { pct: pct(session.fiveHour), level: session.fiveHourLevel, detail: '' }
   const week = a ? windowOf(a, '7d', a.week) : { pct: pct(session.week), level: session.weekLevel, detail: '' }
-  if (five.pct === null && week.pct === null) return null
-  const tip = `${session.profile}${a?.email ? ` (${a.email})` : ''}\n5 hours: ${show(five.pct)}${five.detail ? `, ${five.detail}` : ''}\nWeek: ${show(week.pct)}${week.detail ? `, ${week.detail}` : ''}`
+  const fable = fableOf(a)
+  if (five.pct === null && week.pct === null && !fable) return null
+  const tip = [
+    `${session.profile}${a?.email ? ` (${a.email})` : ''}`,
+    `5 hours: ${show(five.pct)}${five.detail ? `, ${five.detail}` : ''}`,
+    `Week: ${show(week.pct)}${week.detail ? `, ${week.detail}` : ''}`,
+    fable ? `Fable (week): ${show(fable.pct)}${fable.detail ? `, ${fable.detail}` : ''}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
   return (
     <span className="pane-usage" title={tip}>
       <span className={`l${five.level}`}>5h {show(five.pct)}</span>
       <span className={`l${week.level}`}>wk {show(week.pct)}</span>
+      {fable && <span className={`l${fable.level}`}>Fable {show(fable.pct)}</span>}
     </span>
   )
 }
