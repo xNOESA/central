@@ -15,7 +15,14 @@ import { settings } from './settings.ts'
 import { earlyExit, killTerminal, lastLine, linkSession, spawnTerminal, terminalForPid } from './terminals.ts'
 import { isAlive, readJSON, run } from './util.ts'
 
-export type SessionState = 'starting' | 'working' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
+export type SessionState = 'starting' | 'working' | 'background' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
+
+/** Work a session left running when its turn ended (cs 0.4.0+). */
+export interface BackgroundTask {
+  type: string // shell, subagent, monitor, workflow, …
+  description: string
+  detail: string // the command, agent type or workflow name
+}
 
 export interface Session {
   id: string
@@ -37,6 +44,7 @@ export interface Session {
   contextPct: number | null
   costUSD: number | null
   tasks: { done: number; total: number; current: string; known: boolean }
+  background: BackgroundTask[] // only meaningful while state is 'background'
   models: string
   fiveHour: string
   week: string
@@ -100,6 +108,8 @@ function normState(s: string | undefined): SessionState {
       return 'starting'
     case 'working':
       return 'working'
+    case 'background':
+      return 'background'
     case 'idle':
       return 'idle'
     case 'needs_you':
@@ -109,12 +119,30 @@ function normState(s: string | undefined): SessionState {
     case 'unmanaged':
       return 'unmanaged'
   }
+  // cs status prints "background: 2 agents, 1 shell".
+  if ((s || '').toLowerCase().startsWith('background')) return 'background'
   return 'unknown'
+}
+
+/** What a session left running, e.g. "2 agents, 1 shell" (as cs says it). */
+export function backgroundSummary(tasks: BackgroundTask[]) {
+  const count = new Map<string, number>()
+  for (const t of tasks) {
+    const kind = t.type === 'subagent' ? 'agent' : t.type || 'task'
+    count.set(kind, (count.get(kind) || 0) + 1)
+  }
+  return [...count].map(([k, n]) => `${n} ${n === 1 ? k : k + 's'}`).join(', ')
+}
+
+function backgroundOf(raw: any): BackgroundTask[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((t) => ({ type: String(t?.Type || ''), description: String(t?.Description || ''), detail: String(t?.Detail || '') }))
 }
 
 const STATE_LABEL: Record<SessionState, string> = {
   starting: 'Starting',
   working: 'Working',
+  background: 'Background',
   idle: 'Idle',
   needs_you: 'Needs you',
   ended: 'Ended',
@@ -155,6 +183,8 @@ function build(): Status {
     let running = state === 'ended' ? false : s.WrapperPID ? pidAlive : Boolean(r.Running)
     if (!running && state !== 'ended' && state !== 'unmanaged' && s.WrapperPID) state = 'ended'
     const root = s.ProjectRoot || s.Cwd || ''
+    const background = state === 'background' ? backgroundOf(s.Background) : []
+    const what = backgroundSummary(background)
     sessions.push({
       id,
       name: s.Name || r.Session || id.slice(0, 8),
@@ -162,7 +192,7 @@ function build(): Status {
       projectRoot: root,
       cwd: s.Cwd || root,
       state,
-      stateLabel: STATE_LABEL[state] || r.State || '',
+      stateLabel: state === 'background' && what ? `Background · ${what}` : STATE_LABEL[state] || r.State || '',
       profile: s.Profile || r.Profile || '',
       account: s.Identity?.Email || r.Account || '',
       org: s.Identity?.OrgName || '',
@@ -180,6 +210,7 @@ function build(): Status {
         current: s.Tasks?.Current ?? '',
         known: Boolean(s.Tasks?.Known),
       },
+      background,
       models: r.Models && r.Models !== '—' ? r.Models : '',
       fiveHour: r.FiveHour || '—',
       week: r.Week || '—',
@@ -192,7 +223,7 @@ function build(): Status {
     })
   }
   for (const s of sessions) if (s.terminalId) linkSession(s.terminalId, s.id, s.name)
-  const order: Record<SessionState, number> = { needs_you: 0, working: 1, starting: 2, idle: 3, unknown: 4, unmanaged: 5, ended: 6 }
+  const order: Record<SessionState, number> = { needs_you: 0, working: 1, background: 2, starting: 3, idle: 4, unknown: 5, unmanaged: 6, ended: 7 }
   sessions.sort(
     (a, b) =>
       Number(b.running) - Number(a.running) ||

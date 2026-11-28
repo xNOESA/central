@@ -1,6 +1,13 @@
 // Shapes returned by the Central server (see server/*.ts).
 
-export type SessionState = 'starting' | 'working' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
+export type SessionState = 'starting' | 'working' | 'background' | 'idle' | 'needs_you' | 'ended' | 'unmanaged' | 'unknown'
+
+/** Work a session left running when its turn ended (cs 0.4.0+). */
+export interface BackgroundTask {
+  type: string // shell, subagent, monitor, workflow, …
+  description: string
+  detail: string // the command, agent type or workflow name
+}
 
 export interface Session {
   id: string
@@ -22,6 +29,7 @@ export interface Session {
   contextPct: number | null
   costUSD: number | null
   tasks: { done: number; total: number; current: string; known: boolean }
+  background: BackgroundTask[] // only meaningful while state is 'background'
   models: string
   fiveHour: string
   week: string

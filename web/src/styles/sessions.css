@@ -88,6 +88,9 @@
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
+.stat.wide {
+  grid-column: 1 / -1;
+}
 .stat-label {
   font-size: var(--t-xs);
   color: var(--ink-3);

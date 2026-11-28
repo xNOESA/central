@@ -42,7 +42,8 @@ export function useProjects() {
 }
 
 function stateOf(s: Session) {
-  return s.state === 'needs_you' ? 'needs_you' : s.state === 'working' || s.state === 'starting' ? 'working' : 'idle'
+  if (s.state === 'needs_you' || s.state === 'background') return s.state
+  return s.state === 'working' || s.state === 'starting' ? 'working' : 'idle'
 }
 
 function SessionDots({ p, live }: { p: ProjectSummary; live: Session[] }) {

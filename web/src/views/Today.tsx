@@ -44,14 +44,16 @@ function headline(sessions: Session[]) {
   const live = sessions.filter((s) => s.running)
   const needs = live.filter((s) => s.state === 'needs_you').length
   const working = live.filter((s) => s.state === 'working' || s.state === 'starting').length
+  const background = live.filter((s) => s.state === 'background').length
   const parts: string[] = []
   if (working) parts.push(`${word(working)} ${working === 1 ? 'agent is' : 'agents are'} working.`)
+  if (background) parts.push(`${word(background)} ${background === 1 ? 'session has' : 'sessions have'} work running in the background.`)
   if (needs) parts.push(`${working ? word(needs) : word(needs)} ${needs === 1 ? 'is' : 'are'} waiting for you.`)
-  if (!working && !needs) {
+  if (!working && !needs && !background) {
     if (live.length) return `${word(live.length)} ${live.length === 1 ? 'session is' : 'sessions are'} open, and all is quiet.`
     return 'Nothing is running. A calm place to start.'
   }
-  if (working && !needs) parts.push('Nothing needs you.')
+  if (!needs) parts.push('Nothing needs you.')
   return parts.join(' ')
 }
 
