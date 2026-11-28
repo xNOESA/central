@@ -12,6 +12,10 @@ always agree.
 
 ## Run it
 
+New here? [docs/SETUP.md](docs/SETUP.md) walks through everything from a new
+Mac: prerequisites, installing `cs`, signing accounts in, Central itself, and
+the optional sandbox and multi-machine setups.
+
 ```bash
 npm install
 bin/central            # starts the server in the background and opens Central
