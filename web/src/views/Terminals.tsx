@@ -6,6 +6,7 @@ import { openShell } from '../components/Palette'
 import { SwitchDialog } from '../components/SwitchDialog'
 import { TermIcon } from '../components/TermIcon'
 import { TerminalView } from '../components/TerminalView'
+import { PaneUsage } from '../components/Usage'
 import { Button, Empty } from '../components/ui'
 import { api } from '../lib/api'
 import { shortPath } from '../lib/format'
@@ -43,6 +44,7 @@ function PaneHead({ t, session, focused, onClose }: { t: TermInfo; session?: Ses
         {session ? `${session.stateLabel} · ${session.profile}${session.model ? ` · ${session.model}` : ''}` : shortPath(t.cwd)}
       </span>
       <span className="spacer" />
+      {session && <PaneUsage session={session} />}
       {session?.running && session.managed && (
         <button className="pane-btn" title="Move to another account" onClick={() => setSwitching(true)}>
           <ArrowRightLeft size={13} />
@@ -75,14 +77,17 @@ export default function TerminalsView() {
   useEffect(() => save('central.term.layout', layout), [layout])
   useEffect(() => save('central.term.panes', panes), [panes])
 
-  // Drop panes whose terminals are gone; fill empty panes with unused terminals.
+  // Drop panes whose terminals are gone; fill empty panes with unused
+  // terminals that are still running. (Filling with an ended one made closing
+  // a finished terminal look like nothing happened: the next finished one
+  // took its place.) Ended terminals stay one click away in the tabs.
   useEffect(() => {
     setPanes((p) => {
       const ids = new Set(terms.map((t) => t.id))
       const next = p.map((x) => (x && ids.has(x) ? x : null))
       for (let i = 0; i < layout; i++) {
         if (!next[i]) {
-          const free = [...terms].reverse().find((t) => !next.includes(t.id))
+          const free = [...terms].reverse().find((t) => !t.exited && !next.includes(t.id))
           if (free) next[i] = free.id
         }
       }

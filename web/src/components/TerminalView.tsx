@@ -8,6 +8,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { RotateCcw, X } from 'lucide-react'
 import { on, send } from '../lib/socket'
 import { api } from '../lib/api'
+import { openExternal } from '../lib/links'
 import { getState, toast } from '../lib/store'
 import { navigate } from '../lib/router'
 import type { TermInfo } from '../lib/types'
@@ -44,6 +45,7 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
   const termRef = useRef<Terminal | null>(null)
   const [exited, setExited] = useState<{ code: number } | null>(null)
   const [gone, setGone] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (!host.current) return
@@ -61,11 +63,23 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       scrollback: 10000,
       macOptionIsMeta: true,
       theme: { ...PALETTE, background: termBg() },
+      // Hyperlinks a program prints (OSC 8, as Claude Code does): open them
+      // directly. xterm's default asks with confirm() and then opens a blank
+      // window, which Central.app refuses, so those links did nothing there.
+      linkHandler: {
+        activate: (_e, uri) => openExternal(uri),
+        hover: (_e, uri) => {
+          if (host.current) host.current.title = uri
+        },
+        leave: () => {
+          if (host.current) host.current.title = ''
+        },
+      },
     })
     termRef.current = term
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.loadAddon(new WebLinksAddon((_e, uri) => window.open(uri, '_blank', 'noopener')))
+    term.loadAddon(new WebLinksAddon((_e, uri) => openExternal(uri)))
     const uni = new Unicode11Addon()
     term.loadAddon(uni)
     term.unicode.activeVersion = '11'
@@ -153,17 +167,22 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
   }, [id, autoFocus])
 
   const close = async () => {
-    await api.del(`/api/terminals/${id}`).catch(() => {})
+    await api.del(`/api/terminals/${id}`).catch((e) => toast({ title: 'Could not close the terminal', body: e.message, kind: 'error' }))
   }
 
   const resume = async () => {
-    if (!info?.sessionId) return
+    if (!info?.sessionId || busy) return
+    setBusy(true)
     try {
+      // The server reports a resume cs refuses at once, so this terminal
+      // stays as it is and the reason shows.
       const t = await api.post<TermInfo>(`/api/sessions/${info.sessionId}/resume`, {})
       await api.del(`/api/terminals/${id}`).catch(() => {})
       navigate(`/terminals/${t.id}`)
     } catch (e: any) {
-      toast({ title: 'Could not resume', body: e.message, kind: 'error' })
+      toast({ title: 'Could not resume the session', body: e.message, kind: 'error' })
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -182,11 +201,12 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     <div className="term-shell" onMouseDown={() => termRef.current?.focus()}>
       <div className="term-host" ref={host} />
       {(exited || gone) && (
-        <div className="term-overlay">
+        // Its own clicks: the shell's mousedown handler would move focus into the terminal.
+        <div className="term-overlay" onMouseDown={(e) => e.stopPropagation()}>
           <span>{gone ? 'This terminal has closed.' : `Finished${exited && exited.code !== 0 ? ` with code ${exited.code}` : ''}.`}</span>
           {!gone && info?.sessionId && (
-            <button className="btn sm" onClick={resume}>
-              <RotateCcw size={13} /> Resume session
+            <button className="btn sm" onClick={resume} disabled={busy}>
+              <RotateCcw size={13} className={busy ? 'spin' : ''} /> {busy ? 'Resuming…' : 'Resume session'}
             </button>
           )}
           {!gone && !info?.sessionId && info?.kind === 'shell' && (

@@ -3,6 +3,7 @@ import { GitBranch, Play, Plus, SquareTerminal } from 'lucide-react'
 import '../styles/today.css'
 import { openShell } from '../components/Palette'
 import { Button, Empty, Meter, Panel, StateDot } from '../components/ui'
+import { groupAccounts } from '../components/Usage'
 import { levelOf } from '../components/NewSession'
 import { api } from '../lib/api'
 import { ago, pct, plural } from '../lib/format'
@@ -105,18 +106,6 @@ function SessionRow({ s }: { s: Session }) {
 }
 
 /** Accounts that are the same login (e.g. `default` and `work`) are shown once. */
-function groupAccounts(accounts: Account[]) {
-  const groups = new Map<string, { names: string[]; a: Account }>()
-  for (const a of accounts) {
-    const key = a.email ? `${a.email}|${a.org}` : a.name
-    const g = groups.get(key)
-    if (g) {
-      g.names.push(a.name)
-      g.a = { ...g.a, active: g.a.active + a.active }
-    } else groups.set(key, { names: [a.name], a })
-  }
-  return [...groups.values()]
-}
 
 function AccountsPanel({ accounts }: { accounts: Account[] }) {
   const usageAt = useStore((s) => s.status?.usageAt)

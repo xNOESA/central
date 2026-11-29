@@ -10,7 +10,8 @@ import { TermIcon } from './TermIcon'
 export function Drawer() {
   const terms = useStore((s) => s.terms)
   const chosen = useStore((s) => s.drawerTerm)
-  const current = terms.find((t) => t.id === chosen) || terms[terms.length - 1]
+  // The chosen terminal, else the newest running one, else the newest.
+  const current = terms.find((t) => t.id === chosen) || [...terms].reverse().find((t) => !t.exited) || terms[terms.length - 1]
 
   const newShell = async () => {
     const t = await api.post<TermInfo>('/api/terminals', { title: 'Shell' })
