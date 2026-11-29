@@ -52,7 +52,10 @@ old. The GitHub CLI is optional and used for pull requests.
   another account (including the cross-organization choice: compact first or
   switch as is).
 - **Terminals**: real terminals (node-pty + xterm.js) with tabs, one, two or
-  four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. They stay
+  four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. In the
+  grid, any pane can fill the whole area for a while (its ⤢ button, a
+  double-click on its header, or ⌘⇧↵) and go back; the other panes keep their
+  size underneath, so their sessions don't redraw. They stay
   alive across reloads. Sessions started from Central run here, and the pane
   header shows the session's account usage (5 hours, week and Fable) and can move it
   to another account. Links in terminals, including the hyperlinks Claude Code
@@ -69,7 +72,17 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Context**: every file Claude loads for global or project scope:
   CLAUDE.md files and their `@imports`, rules, memory, agents, commands,
   skills and settings. An always-loaded token budget, an editor with preview,
-  and a visual permissions editor.
+  and a visual permissions editor. **Suggestions** reviews the global or a
+  project's context without calling a model: files too large to load every
+  time, broken `@imports`, rules that could be scoped with `paths:`, lines
+  repeated across CLAUDE.md files, a MEMORY.md past its 200-line cut-off or
+  out of step with the memory files, memories naming files that are gone,
+  skills, agents, commands and MCP servers unused in recent sessions, a
+  missing CLAUDE.md or test instructions, and a CLAUDE.local.md git doesn't
+  ignore. It also shows what sessions there really start with (from the usage
+  on their first reply) and how often they compact. **Review with Claude**
+  opens a new session with all of that, which proposes edits and asks before
+  making them.
 - **MCP servers**: user, local, project and plugin servers across all
   accounts. A presence grid shows which account has which server. Add, edit,
   copy between accounts, paste JSON, and run health checks. Writes go through

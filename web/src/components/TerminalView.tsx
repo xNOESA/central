@@ -98,9 +98,10 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       })
       .catch(() => {})
 
-    // Let app shortcuts (⌘K, ⌘`, ⌘J) pass through the terminal.
+    // Let app shortcuts (⌘K, ⌘`, ⌘J, ⌘⇧↵ to zoom a pane) pass through the terminal.
     term.attachCustomKeyEventHandler((e) => {
       if (e.metaKey && ['k', '`', 'j', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key)) return false
+      if (e.metaKey && e.shiftKey && e.key === 'Enter') return false
       return true
     })
 

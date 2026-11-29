@@ -529,6 +529,14 @@ function finish(s: Omit<ContextScan, 'home' | 'claudeDir' | 'totals'>): ContextS
   return { ...s, home: HOME, claudeDir: CLAUDE_DIR, totals: { always, onDemand, files: s.files.length, existing } }
 }
 
+/** What Claude loads for the user (no root) or for one project; used by the review. */
+export function scanFor(root: string | null): ContextScan {
+  return root ? scanProject(root) : scanGlobal()
+}
+
+/** The validated project root of a request, or null for the user scope. */
+export { rootFrom as contextRoot, HttpError }
+
 // ---------- routes ----------
 
 function handle(fn: (req: Request, res: Response) => unknown) {

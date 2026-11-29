@@ -1,6 +1,6 @@
 // The terminal workspace: tabs across the top, one to four panes below.
 import { useEffect, useState } from 'react'
-import { ArrowRightLeft, Columns2, Grid2x2, Info, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
+import { ArrowRightLeft, Columns2, Grid2x2, Info, Maximize2, Minimize2, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import '../styles/terminals.css'
 import { openShell } from '../components/Palette'
 import { SwitchDialog } from '../components/SwitchDialog'
@@ -30,19 +30,27 @@ function save(key: string, v: unknown) {
   } catch {}
 }
 
-function PaneHead({ t, session, focused, onClose }: { t: TermInfo; session?: Session; focused: boolean; onClose: () => void }) {
+interface Zoom {
+  zoomed: boolean
+  toggle: () => void
+}
+
+function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session?: Session; focused: boolean; zoom?: Zoom; onClose: () => void }) {
   const [switching, setSwitching] = useState(false)
   const rename = async () => {
     const title = prompt('Rename terminal', t.title)
     if (title && title.trim()) await api.patch(`/api/terminals/${t.id}`, { title }).catch(() => {})
   }
   return (
-    <div className={`pane-head ${focused ? 'focused' : ''}`}>
+    <div
+      className={`pane-head ${focused ? 'focused' : ''}`}
+      onDoubleClick={(e) => {
+        if (zoom && !(e.target as HTMLElement).closest('button')) zoom.toggle()
+      }}
+    >
       <TermIcon t={t} />
       <span className="pane-title truncate">{t.title}</span>
-      <span className="pane-sub truncate">
-        {session ? `${session.stateLabel} · ${session.profile}${session.model ? ` · ${session.model}` : ''}` : shortPath(t.cwd)}
-      </span>
+      <span className="pane-sub truncate">{session ? `${session.stateLabel} · ${session.profile}${session.model ? ` · ${session.model}` : ''}` : shortPath(t.cwd)}</span>
       <span className="spacer" />
       {session && <PaneUsage session={session} />}
       {session?.running && session.managed && (
@@ -58,6 +66,16 @@ function PaneHead({ t, session, focused, onClose }: { t: TermInfo; session?: Ses
       <button className="pane-btn" title="Rename" onClick={rename}>
         <Pencil size={12} />
       </button>
+      {zoom && (
+        <button
+          className={`pane-btn ${zoom.zoomed ? 'on' : ''}`}
+          title={zoom.zoomed ? 'Back to the grid (⌘⇧↵)' : 'Fill the whole area for now (⌘⇧↵)'}
+          aria-pressed={zoom.zoomed}
+          onClick={zoom.toggle}
+        >
+          {zoom.zoomed ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+        </button>
+      )}
       <button className="pane-btn" title="Remove from this pane" onClick={onClose}>
         <X size={14} />
       </button>
@@ -73,9 +91,31 @@ export default function TerminalsView() {
   const [layout, setLayout] = useState<Layout>(() => load('central.term.layout', 1))
   const [panes, setPanes] = useState<(string | null)[]>(() => load('central.term.panes', [null, null, null, null]))
   const [focus, setFocus] = useState(0)
+  // One pane can take the whole area for a while (reading, deciding) and go
+  // back. The others stay mounted at their own size underneath, so their
+  // terminals aren't resized; only the zoomed one is.
+  const [zoom, setZoom] = useState(false)
+  const zoomed = zoom && layout > 1 && !!panes[focus]
 
   useEffect(() => save('central.term.layout', layout), [layout])
   useEffect(() => save('central.term.panes', panes), [panes])
+  // A new layout, or the zoomed pane emptied, ends the zoom.
+  useEffect(() => setZoom(false), [layout])
+  useEffect(() => {
+    if (!panes[focus]) setZoom(false)
+  }, [panes, focus])
+
+  // ⌘⇧↵ zooms the focused pane, or goes back to the grid.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.metaKey && e.shiftKey && e.key === 'Enter' && layout > 1) {
+        e.preventDefault()
+        setZoom((z) => !z)
+      }
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [layout])
 
   // Drop panes whose terminals are gone; fill empty panes with unused
   // terminals that are still running. (Filling with an ended one made closing
@@ -192,17 +232,34 @@ export default function TerminalsView() {
           </Button>
         </div>
       </div>
-      <div className={`panes l${layout}`}>
+      <div className={`panes l${layout} ${zoomed ? 'zoomed' : ''}`}>
         {panes.slice(0, layout).map((id, i) => {
           const t = terms.find((x) => x.id === id)
+          const covered = zoomed && focus !== i
           return (
-            <div key={i} className={`pane ${focus === i && layout > 1 ? 'focused' : ''}`} onMouseDown={() => setFocus(i)}>
+            <div
+              key={i}
+              className={`pane ${focus === i && layout > 1 ? 'focused' : ''} ${zoomed && focus === i ? 'zoom' : ''}`}
+              aria-hidden={covered || undefined}
+              onMouseDown={() => setFocus(i)}
+            >
               {t ? (
                 <>
                   <PaneHead
                     t={t}
                     session={sessionFor(t)}
                     focused={focus === i}
+                    zoom={
+                      layout > 1
+                        ? {
+                            zoomed: zoomed && focus === i,
+                            toggle: () => {
+                              setFocus(i)
+                              setZoom(!(zoomed && focus === i))
+                            },
+                          }
+                        : undefined
+                    }
                     onClose={() =>
                       setPanes((p) => {
                         const n = [...p]
