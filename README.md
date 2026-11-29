@@ -36,7 +36,7 @@ sessions can be resumed later.
 | `central url` | Print the sign-in link |
 | `central logs` | Show the server log |
 
-Requirements: macOS, Node 22.18+, and `cs` 0.2.0 or newer (`make install` in
+Requirements: macOS, Node 22.18+, and `cs` 0.4.0 or newer (`make install` in
 claude-sessions). Central checks `cs version` when it starts and whenever the
 binary changes, and shows a banner on every view while `cs` is missing or too
 old. The GitHub CLI is optional and used for pull requests.
@@ -47,7 +47,7 @@ old. The GitHub CLI is optional and used for pull requests.
   you, usage on every account, recent projects, saved workflows and a notes
   scratchpad. The horizon follows the time of day.
 - **Sessions**: live sessions from `cs`, with state, account, model, context,
-  tasks and cost, plus your whole Claude Code history. Read the latest of any
+  tasks and cost (subagents included), plus your whole Claude Code history. Read the latest of any
   conversation, resume it under any account, or move a running session to
   another account (including the cross-organization choice: compact first or
   switch as is).
@@ -76,6 +76,15 @@ old. The GitHub CLI is optional and used for pull requests.
   `claude mcp add-json`, never by editing `.claude.json` directly.
 - **Accounts**: every `cs` account with its 5-hour, weekly, per-model and
   extra-usage meters, cost by model, sign in again, add and remove.
+- **Background work**: when a session's turn ends but work it started is
+  still running (background agents, shell commands, monitors), it shows as
+  *Background · 2 agents, 1 shell* instead of idle, with a hollow pulsing dot,
+  and counts as active on Today, the sidebar and its project. The session's
+  detail lists what is running. The list comes from Claude Code's Stop and
+  SubagentStop hooks, so it updates when a turn ends or an agent finishes;
+  the session goes idle after the work reports back. Moving such a session to
+  another account waits for that work unless you choose not to wait, which
+  stops it.
 - **Usage at a glance**: the foot of the sidebar shows every account's
   5-hour and weekly usage, and its weekly Fable limit when it has one, on
   every view, amber from 75% and red from 90%.

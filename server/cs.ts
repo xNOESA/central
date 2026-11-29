@@ -9,8 +9,12 @@ import { statSync } from 'node:fs'
 import { CS_BIN, HOME } from './config.ts'
 import { run } from './util.ts'
 
-/** The oldest cs Central works with: 0.2.0 added `cs coord overview`, behind "Working here now". */
-export const MIN_CS = '0.2.0'
+/**
+ * The oldest cs Central works with: 0.2.0 added `cs coord overview`, behind
+ * "Working here now"; 0.4.0 reports background work and won't switch a
+ * session's account while that work would be stopped.
+ */
+export const MIN_CS = '0.4.0'
 
 export interface CsCheck {
   found: boolean

@@ -129,7 +129,9 @@ export function SwitchDialog({ session, onClose }: { session: Session; onClose: 
       </div>
       <label className="row small" style={{ color: 'var(--ink-2)' }}>
         <Toggle checked={force} onChange={setForce} label="Don't wait" />
-        Don't wait for the current turn to finish
+        {session.state === 'background'
+          ? "Don't wait for its background work to finish (switching now stops it)"
+          : "Don't wait for the current turn to finish"}
       </label>
       {error && (
         <p className="small" style={{ color: 'var(--rose)' }}>

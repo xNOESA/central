@@ -34,6 +34,7 @@ export function Rail() {
   const live = sessions.filter((s) => s.running)
   const needs = live.filter((s) => s.state === 'needs_you').length
   const working = live.filter((s) => s.state === 'working').length
+  const background = live.filter((s) => s.state === 'background').length
 
   const counts: Record<string, ReactNode> = {
     sessions: needs ? <span className="count alert">{needs} waiting</span> : live.length ? <span className="count">{live.length}</span> : null,
@@ -62,7 +63,7 @@ export function Rail() {
         ))}
       </div>
 
-      <div className="rail-section">{live.length ? (working ? `${working} working now` : 'Running') : 'No agents running'}</div>
+      <div className="rail-section">{live.length ? ([working && `${working} working now`, background && `${background} in the background`].filter(Boolean).join(', ') || 'Running') : 'No agents running'}</div>
       <div className="rail-sessions">
         {live.map((s) => (
           <button

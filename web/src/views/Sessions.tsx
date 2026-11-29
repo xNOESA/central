@@ -128,9 +128,9 @@ function Conversation({ id, live }: { id: string; live: boolean }) {
   )
 }
 
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
+function Stat({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="stat">
+    <div className={wide ? 'stat wide' : 'stat'}>
       <span className="stat-label">{label}</span>
       <span className="stat-value">{children}</span>
     </div>
@@ -213,6 +213,21 @@ function SessionDetail({ s }: { s: Session }) {
         <Stat label="Limits on this account">
           5h {s.fiveHour} · week {s.week}
         </Stat>
+        {s.state === 'background' && s.background.length > 0 && (
+          <Stat label="Running in the background" wide>
+            <ul className="bg-tasks">
+              {s.background.map((t, i) => (
+                <li key={i}>
+                  <span className="chip">{t.type === 'subagent' ? 'agent' : t.type || 'task'}</span>
+                  <span className="truncate" title={[t.description, t.detail].filter(Boolean).join('\n')}>
+                    {t.description || t.detail}
+                    {t.detail && t.description && <span className="muted mono xs"> · {t.detail}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Stat>
+        )}
       </div>
 
       <h3 className="section-title">
