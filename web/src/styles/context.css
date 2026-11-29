@@ -789,3 +789,41 @@
   cursor: pointer;
   padding: 1px 4px;
 }
+.rv-rules,
+.rv-body > .rv-said:first-of-type {
+  margin-top: 8px;
+}
+.rv-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rv-rule,
+.rv-said {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+.rv-rule {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.rv-quote {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-said-edit {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.rv-said-edit .input {
+  flex: 1;
+}
+.rv-head .spark {
+  margin-left: -4px;
+}

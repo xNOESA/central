@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRightLeft, FolderGit2, MessageSquareText, Play, Plus, RotateCcw, Search, SquareTerminal, Wrench } from 'lucide-react'
 import '../styles/sessions.css'
+import { SessionContext } from '../components/SessionContext'
 import { SwitchDialog } from '../components/SwitchDialog'
 import { Button, Empty, Field, Meter, Modal, Spinner, StateDot, Tabs, Toggle } from '../components/ui'
 import { api } from '../lib/api'
@@ -229,6 +230,8 @@ function SessionDetail({ s }: { s: Session }) {
           </Stat>
         )}
       </div>
+
+      <SessionContext s={s} />
 
       <h3 className="section-title">
         <MessageSquareText size={15} /> Conversation <span className="muted xs" style={{ fontWeight: 500 }}>latest first</span>

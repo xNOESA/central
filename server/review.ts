@@ -9,6 +9,7 @@ import type { Express, Request, Response } from 'express'
 import { CLAUDE_DIR, HOME } from './config.ts'
 import { type ContextFile, type ContextScan, contextRoot, HttpError, scanFor } from './context.ts'
 import { snapshot } from './mcp.ts'
+import { allowRules, covered, instructionsIn, type Repeated, repeatedInstructions, ruleFor } from './insights.ts'
 import { projectSlug, run } from './util.ts'
 
 const DAYS = 30
@@ -50,6 +51,12 @@ export interface Review {
   alwaysTokens: number // the scan's estimate of files loaded in every session
   measured: Measured
   findings: Finding[]
+  trend: { at: number; tokens: number }[] // start size of each session read, oldest first
+  permissions: { rule: string; approvals: number; sessions: number }[] // prompts you approved that no rule allows yet
+  prompts: { approved: number; unrulable: number } // permission prompts you approved, and how many no rule could skip
+  repeated: Repeated[] // instructions you gave in more than one session
+  settingsFile: string // where an allow rule goes
+  instructionsFile: string // where a repeated instruction goes
   prompt: string // a first message for "Review with Claude"
 }
 
@@ -57,12 +64,17 @@ export interface Review {
 
 interface TranscriptFacts {
   start: number | null
+  startAt: number | null // when the session began (ms)
   peak: number
   compactions: number
   skills: string[]
   agents: string[]
   commands: string[]
   mcp: string[] // server part of mcp__<server>__<tool>
+  approvals: Record<string, number> // permission rule -> prompts you approved for it
+  approved: number // every permission prompt you approved
+  approvedOther: number // of those, the ones no allow rule could skip (safety checks, outside folders, questions)
+  corrections: string[] // instruction-like sentences from what you typed
 }
 
 const factsCache = new Map<string, { key: string; facts: TranscriptFacts }>()
@@ -72,34 +84,68 @@ function usageTotal(u: any): number {
   return (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0)
 }
 
-/** One transcript's start size, peak, compactions and what it used. Cached by mtime and size. */
-async function factsOf(path: string, main: boolean): Promise<TranscriptFacts> {
+const emptyFacts = (): TranscriptFacts => ({ start: null, startAt: null, peak: 0, compactions: 0, skills: [], agents: [], commands: [], mcp: [], approvals: {}, approved: 0, approvedOther: 0, corrections: [] })
+
+/** One transcript's start size, peak, compactions, what it used, the prompts you approved and the instructions you gave. Cached by mtime and size. */
+export async function factsOf(path: string, main: boolean): Promise<TranscriptFacts> {
   let st
   try {
     st = statSync(path)
   } catch {
-    return { start: null, peak: 0, compactions: 0, skills: [], agents: [], commands: [], mcp: [] }
+    return emptyFacts()
   }
   const key = `${st.mtimeMs}:${st.size}`
   const hit = factsCache.get(path)
   if (hit && hit.key === key) return hit.facts
-  const f: TranscriptFacts = { start: null, peak: 0, compactions: 0, skills: [], agents: [], commands: [], mcp: [] }
+  const f = emptyFacts()
   const skills = new Set<string>()
   const agents = new Set<string>()
   const commands = new Set<string>()
   const mcp = new Set<string>()
+  const tools = new Map<string, { name: string; input: any }>() // tool_use id -> call
   const rl = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity })
   for await (const line of rl) {
-    if (main && line.includes('"type":"assistant"') && line.includes('"usage"')) {
+    if (f.startAt === null && line.includes('"timestamp"')) {
+      const m = /"timestamp":"([^"]+)"/.exec(line)
+      const t = m ? Date.parse(m[1]) : NaN
+      if (!Number.isNaN(t)) f.startAt = t
+    }
+    if (line.includes('"type":"assistant"')) {
       try {
         const rec = JSON.parse(line)
-        if (rec.type === 'assistant' && !rec.isSidechain) {
-          const n = usageTotal(rec.message?.usage)
-          if (n > 0) {
-            if (f.start === null) f.start = n
-            if (n > f.peak) f.peak = n
+        if (rec.type === 'assistant') {
+          if (main && !rec.isSidechain) {
+            const n = usageTotal(rec.message?.usage)
+            if (n > 0) {
+              if (f.start === null) f.start = n
+              if (n > f.peak) f.peak = n
+            }
           }
+          const content = rec.message?.content
+          if (Array.isArray(content)) for (const c of content) if (c?.type === 'tool_use' && c.id) tools.set(c.id, { name: String(c.name || ''), input: c.input || {} })
         }
+      } catch {}
+    } else if (line.includes('"user_temporary"') && line.includes('"permissionDecision"')) {
+      // A permission prompt you answered yes to.
+      try {
+        const rec = JSON.parse(line)
+        const d = rec.permissionDecision
+        const id = Array.isArray(rec.message?.content) ? rec.message.content.find((c: any) => c?.type === 'tool_result')?.tool_use_id : null
+        const call = id ? tools.get(id) : undefined
+        // Allow rules can't skip safety checks or reach outside the working folders, so those don't count.
+        if (d?.decision === 'accept' && d.source === 'user_temporary' && call && call.name !== 'AskUserQuestion') {
+          f.approved++
+          const rule = d.reasonCode !== 'safetyCheck' && d.reasonCode !== 'workingDir' ? ruleFor(call.name, call.input) : null
+          if (rule) f.approvals[rule] = (f.approvals[rule] || 0) + 1
+          else f.approvedOther++
+        }
+      } catch {}
+    } else if (main && line.includes('"origin":{"kind":"human"')) {
+      try {
+        const rec = JSON.parse(line)
+        const c = rec.message?.content
+        const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x?.type === 'text').map((x: any) => x.text).join('\n') : ''
+        if (rec.type === 'user' && !rec.isMeta && text) f.corrections.push(...instructionsIn(text))
       } catch {}
     }
     if (main && line.includes('"compact_boundary"')) f.compactions++
@@ -170,11 +216,28 @@ interface Used {
   commands: Set<string>
   mcp: Set<string>
   measured: Measured
+  trend: { at: number; tokens: number }[]
+  approvals: Map<string, { approvals: number; sessions: number }>
+  approved: number
+  approvedOther: number
+  instructions: string[][] // per session
 }
 
 async function usage(root: string | null): Promise<Used> {
   const { main, sub, oldest } = recentTranscripts(root)
-  const used: Used = { sessions: 0, skills: new Set(), agents: new Set(), commands: new Set(), mcp: new Set(), measured: emptyMeasured() }
+  const used: Used = {
+    sessions: 0,
+    skills: new Set(),
+    agents: new Set(),
+    commands: new Set(),
+    mcp: new Set(),
+    measured: emptyMeasured(),
+    trend: [],
+    approvals: new Map(),
+    approved: 0,
+    approvedOther: 0,
+    instructions: [],
+  }
   const starts: number[] = []
   const peaks: number[] = []
   for (const p of main) {
@@ -182,11 +245,14 @@ async function usage(root: string | null): Promise<Used> {
     if (f.start !== null) {
       starts.push(f.start)
       peaks.push(f.peak)
+      if (f.startAt) used.trend.push({ at: f.startAt, tokens: f.start })
     }
     if (f.compactions) used.measured.compacted++
-    collect(used, f)
+    if (f.corrections.length) used.instructions.push(f.corrections)
+    collect(used, f, true)
   }
-  for (const p of sub) collect(used, await factsOf(p, false))
+  for (const p of sub) collect(used, await factsOf(p, false), false)
+  used.trend.sort((a, b) => a.at - b.at)
   used.sessions = starts.length
   used.measured = {
     sessions: starts.length,
@@ -200,7 +266,15 @@ async function usage(root: string | null): Promise<Used> {
   return used
 }
 
-function collect(used: Used, f: TranscriptFacts) {
+function collect(used: Used, f: TranscriptFacts, newSession: boolean) {
+  used.approved += f.approved
+  used.approvedOther += f.approvedOther
+  for (const [rule, n] of Object.entries(f.approvals)) {
+    const a = used.approvals.get(rule) || { approvals: 0, sessions: 0 }
+    a.approvals += n
+    if (newSession) a.sessions++
+    used.approvals.set(rule, a)
+  }
   for (const x of f.skills) used.skills.add(x)
   for (const x of f.agents) used.agents.add(x)
   for (const x of f.commands) used.commands.add(x)
@@ -600,7 +674,7 @@ function sessionFindings(m: Measured, alwaysTokens: number, out: Finding[], scop
 
 // ---------- the prompt for "Review with Claude" ----------
 
-function promptFor(scan: ContextScan, findings: Finding[], m: Measured): string {
+function promptFor(scan: ContextScan, findings: Finding[], m: Measured, repeated: Repeated[]): string {
   const where = scan.scope === 'project' ? `this project (${scan.root})` : 'my user-level setup (~/.claude: CLAUDE.md, rules, skills, agents, commands)'
   const lines = [
     `Review the Claude Code context for ${where} and propose how to make it leaner and more useful.`,
@@ -624,6 +698,11 @@ function promptFor(scan: ContextScan, findings: Finding[], m: Measured): string 
     for (const f of findings) lines.push(`- ${f.title}${f.items?.length ? ` (${f.items.slice(0, 15).join(', ')})` : ''}`)
     lines.push('')
   }
+  if (repeated.length) {
+    lines.push('Things I told Claude in more than one session (candidates for standing instructions, if they still hold):')
+    for (const r of repeated) lines.push(`- "${r.text}" (${r.sessions} sessions)`)
+    lines.push('')
+  }
   lines.push('Show me the proposed changes as a list first, with the token savings where you can estimate them, and wait for my OK before editing anything.')
   return lines.join('\n')
 }
@@ -645,6 +724,13 @@ export async function review(root: string | null): Promise<Review> {
   await additionFindings(scan, findings)
   sessionFindings(used.measured, scan.totals.always, findings, scope)
   findings.sort((a, b) => b.level - a.level || (b.tokens || 0) - (a.tokens || 0))
+  const allowed = allowRules(root)
+  const permissions = [...used.approvals]
+    .filter(([rule, a]) => a.approvals >= 2 && !covered(rule, allowed))
+    .map(([rule, a]) => ({ rule, ...a }))
+    .sort((a, b) => b.approvals - a.approvals)
+    .slice(0, 15)
+  const repeated = repeatedInstructions(used.instructions)
   return {
     scope,
     root,
@@ -652,7 +738,13 @@ export async function review(root: string | null): Promise<Review> {
     alwaysTokens: scan.totals.always,
     measured: used.measured,
     findings,
-    prompt: promptFor(scan, findings, used.measured),
+    trend: used.trend,
+    permissions,
+    prompts: { approved: used.approved, unrulable: used.approvedOther },
+    repeated,
+    settingsFile: root ? join(root, '.claude', 'settings.local.json') : join(CLAUDE_DIR, 'settings.json'),
+    instructionsFile: root ? join(root, 'CLAUDE.md') : join(CLAUDE_DIR, 'CLAUDE.md'),
+    prompt: promptFor(scan, findings, used.measured, repeated),
   }
 }
 
