@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { CheckCircle2, Info, KeyRound, X, XCircle } from 'lucide-react'
+import { DocFloat } from './components/DocViewer'
 import { Drawer } from './components/Drawer'
 import { NewSessionDialog } from './components/NewSession'
 import { Palette } from './components/Palette'
@@ -98,6 +99,9 @@ export default function App() {
   const palette = useStore((s) => s.paletteOpen)
   const drawer = useStore((s) => s.drawerOpen)
   const newSession = useStore((s) => s.newSession)
+  // The Markdown viewer floats when asked to, and anywhere but the terminals (where it docks).
+  const docFloat = useStore((s) => s.docs.length > 0 && s.docMode === 'float')
+  const docsOpen = useStore((s) => s.docs.length > 0)
   const status = useStore((s) => s.status)
   useShortcuts()
   useEffect(() => native({ theme: getState().theme }), [])
@@ -184,6 +188,7 @@ export default function App() {
         </Suspense>
         {drawer && route.view !== 'terminals' && <Drawer />}
       </main>
+      {(docFloat || (docsOpen && route.view !== 'terminals')) && <DocFloat />}
       {palette && <Palette />}
       {newSession && <NewSessionDialog initial={newSession} />}
       <Toasts />

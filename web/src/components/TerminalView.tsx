@@ -9,9 +9,30 @@ import { RotateCcw, X } from 'lucide-react'
 import { on, send } from '../lib/socket'
 import { api } from '../lib/api'
 import { openExternal } from '../lib/links'
+import { DOC_PATH, openDoc } from '../lib/docs'
 import { getState, toast } from '../lib/store'
 import { navigate } from '../lib/router'
 import type { TermInfo } from '../lib/types'
+
+// A Markdown path in terminal output: absolute, ~/…, ./… or a plain relative
+// path, ending .md. Paths are taken without spaces.
+const MD_IN_TEXT = /(?:^|[\s'"`(\[<{=])((?:~\/|\/|\.{1,2}\/)?(?:[\w.@+-]+\/)*[\w.@+-]+\.(?:md|markdown|mdx))(?=$|[\s'"`)\]>},;:!?]|\.(?:\s|$))/g
+
+/** A buffer line as text, with the cell column of each character (wide characters take two cells). */
+function lineText(term: Terminal, y: number): { text: string; cols: number[] } | null {
+  const line = term.buffer.active.getLine(y)
+  if (!line) return null
+  let text = ''
+  const cols: number[] = []
+  for (let x = 0; x < line.length; x++) {
+    const cell = line.getCell(x)
+    if (!cell || cell.getWidth() === 0) continue
+    const ch = cell.getChars() || ' '
+    for (let i = 0; i < ch.length; i++) cols.push(x)
+    text += ch
+  }
+  return { text, cols }
+}
 
 const PALETTE = {
   foreground: '#cfd8df',
@@ -43,6 +64,8 @@ function termBg() {
 export function TerminalView({ id, autoFocus = true, info }: { id: string; autoFocus?: boolean; info?: TermInfo }) {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
+  const infoRef = useRef(info)
+  infoRef.current = info
   const [exited, setExited] = useState<{ code: number } | null>(null)
   const [gone, setGone] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -67,7 +90,11 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       // directly. xterm's default asks with confirm() and then opens a blank
       // window, which Central.app refuses, so those links did nothing there.
       linkHandler: {
-        activate: (_e, uri) => openExternal(uri),
+        activate: (_e, uri) => {
+          // file:// links to Markdown open in Central's viewer; everything else in the browser.
+          if (uri.startsWith('file://') && DOC_PATH.test(uri.replace(/[#?].*$/, ''))) openDoc(uri)
+          else openExternal(uri)
+        },
         hover: (_e, uri) => {
           if (host.current) host.current.title = uri
         },
@@ -80,6 +107,29 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon((_e, uri) => openExternal(uri)))
+    // Markdown paths Claude prints (plans, handoffs, notes): click to read them in Central.
+    const mdLinks = term.registerLinkProvider({
+      provideLinks(y, callback) {
+        const row = lineText(term, y - 1)
+        if (!row || !/\.(md|markdown|mdx)/i.test(row.text)) return callback(undefined)
+        const links = []
+        for (const m of row.text.matchAll(MD_IN_TEXT)) {
+          const path = m[1]
+          if (/^https?:|:\/\//.test(path)) continue
+          const at = (m.index ?? 0) + m[0].indexOf(path)
+          const start = row.cols[at]
+          const end = row.cols[at + path.length - 1]
+          if (start === undefined || end === undefined) continue
+          links.push({
+            range: { start: { x: start + 1, y }, end: { x: end + 1, y } },
+            text: path,
+            decorations: { underline: true, pointerCursor: true },
+            activate: () => openDoc(path, infoRef.current?.cwd),
+          })
+        }
+        callback(links.length ? links : undefined)
+      },
+    })
     const uni = new Unicode11Addon()
     term.loadAddon(uni)
     term.unicode.activeVersion = '11'
@@ -158,6 +208,7 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     return () => {
       offs.forEach((o) => o())
       dataSub.dispose()
+      mdLinks.dispose()
       ro.disconnect()
       mo.disconnect()
       el.removeEventListener('focusin', onFocus)

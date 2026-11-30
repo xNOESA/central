@@ -1,7 +1,8 @@
 // The terminal workspace: tabs across the top, one to four panes below.
-import { useEffect, useState } from 'react'
-import { ArrowRightLeft, Columns2, Grid2x2, Info, Maximize2, Minimize2, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRightLeft, Columns2, FileText, Grid2x2, Info, Maximize2, Minimize2, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import '../styles/terminals.css'
+import { DocPicker, DocViewer } from '../components/DocViewer'
 import { openShell } from '../components/Palette'
 import { SwitchDialog } from '../components/SwitchDialog'
 import { TermIcon } from '../components/TermIcon'
@@ -37,6 +38,7 @@ interface Zoom {
 
 function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session?: Session; focused: boolean; zoom?: Zoom; onClose: () => void }) {
   const [switching, setSwitching] = useState(false)
+  const [picking, setPicking] = useState<DOMRect | null>(null)
   const rename = async () => {
     const title = prompt('Rename terminal', t.title)
     if (title && title.trim()) await api.patch(`/api/terminals/${t.id}`, { title }).catch(() => {})
@@ -63,6 +65,13 @@ function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session
           <Info size={13} />
         </button>
       )}
+      <button
+        className={`pane-btn ${picking ? 'on' : ''}`}
+        title="Read a Markdown file from this project"
+        onClick={(e) => setPicking(picking ? null : e.currentTarget.getBoundingClientRect())}
+      >
+        <FileText size={13} />
+      </button>
       <button className="pane-btn" title="Rename" onClick={rename}>
         <Pencil size={12} />
       </button>
@@ -80,6 +89,7 @@ function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session
         <X size={14} />
       </button>
       {switching && session && <SwitchDialog session={session} onClose={() => setSwitching(false)} />}
+      {picking && <DocPicker cwd={session?.cwd || t.cwd} anchor={picking} onClose={() => setPicking(null)} />}
     </div>
   )
 }
@@ -96,6 +106,25 @@ export default function TerminalsView() {
   // terminals aren't resized; only the zoomed one is.
   const [zoom, setZoom] = useState(false)
   const zoomed = zoom && layout > 1 && !!panes[focus]
+  // A Markdown file can sit to the right of the panes.
+  const docOpen = useStore((s) => s.docs.length > 0 && s.docMode === 'dock')
+  const [dockW, setDockW] = useState<number>(() => load('central.doc.dockWidth', 520))
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => save('central.doc.dockWidth', dockW), [dockW])
+  const resizeDock = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const right = body.current?.getBoundingClientRect().right ?? window.innerWidth
+    const width = body.current?.getBoundingClientRect().width ?? window.innerWidth
+    const move = (ev: PointerEvent) => setDockW(Math.round(Math.max(320, Math.min(width - 360, right - ev.clientX - 5))))
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.classList.remove('dragging-doc')
+    }
+    document.body.classList.add('dragging-doc')
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   useEffect(() => save('central.term.layout', layout), [layout])
   useEffect(() => save('central.term.panes', panes), [panes])
@@ -232,55 +261,65 @@ export default function TerminalsView() {
           </Button>
         </div>
       </div>
-      <div className={`panes l${layout} ${zoomed ? 'zoomed' : ''}`}>
-        {panes.slice(0, layout).map((id, i) => {
-          const t = terms.find((x) => x.id === id)
-          const covered = zoomed && focus !== i
-          return (
-            <div
-              key={i}
-              className={`pane ${focus === i && layout > 1 ? 'focused' : ''} ${zoomed && focus === i ? 'zoom' : ''}`}
-              aria-hidden={covered || undefined}
-              onMouseDown={() => setFocus(i)}
-            >
-              {t ? (
-                <>
-                  <PaneHead
-                    t={t}
-                    session={sessionFor(t)}
-                    focused={focus === i}
-                    zoom={
-                      layout > 1
-                        ? {
-                            zoomed: zoomed && focus === i,
-                            toggle: () => {
-                              setFocus(i)
-                              setZoom(!(zoomed && focus === i))
-                            },
-                          }
-                        : undefined
-                    }
-                    onClose={() =>
-                      setPanes((p) => {
-                        const n = [...p]
-                        n[i] = null
-                        return n
-                      })
-                    }
-                  />
-                  <TerminalView key={t.id} id={t.id} info={t} autoFocus={focus === i} />
-                </>
-              ) : (
-                <div className="pane-empty">
-                  <p>Pick a tab above, or</p>
-                  <button className="btn sm" onClick={() => openShell()}>
-                    <Plus size={13} /> New terminal
-                  </button>
-                </div>
-              )}
+      <div className="terms-body" ref={body}>
+        <div className={`panes l${layout} ${zoomed ? 'zoomed' : ''}`}>
+          {panes.slice(0, layout).map((id, i) => {
+            const t = terms.find((x) => x.id === id)
+            const covered = zoomed && focus !== i
+            return (
+              <div
+                key={i}
+                className={`pane ${focus === i && layout > 1 ? 'focused' : ''} ${zoomed && focus === i ? 'zoom' : ''}`}
+                aria-hidden={covered || undefined}
+                onMouseDown={() => setFocus(i)}
+              >
+                {t ? (
+                  <>
+                    <PaneHead
+                      t={t}
+                      session={sessionFor(t)}
+                      focused={focus === i}
+                      zoom={
+                        layout > 1
+                          ? {
+                              zoomed: zoomed && focus === i,
+                              toggle: () => {
+                                setFocus(i)
+                                setZoom(!(zoomed && focus === i))
+                              },
+                            }
+                          : undefined
+                      }
+                      onClose={() =>
+                        setPanes((p) => {
+                          const n = [...p]
+                          n[i] = null
+                          return n
+                        })
+                      }
+                    />
+                    <TerminalView key={t.id} id={t.id} info={t} autoFocus={focus === i} />
+                  </>
+                ) : (
+                  <div className="pane-empty">
+                    <p>Pick a tab above, or</p>
+                    <button className="btn sm" onClick={() => openShell()}>
+                      <Plus size={13} /> New terminal
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        {docOpen && (
+          <>
+            <div className="doc-split" role="separator" aria-orientation="vertical" aria-label="Resize the Markdown panel" onPointerDown={resizeDock} />
+            <div className="doc-dock" style={{ width: dockW }}>
+              <DocViewer mode="dock" />
             </div>
-          )
-        })}
+          </>
+        )}
       </div>
     </div>
   )
