@@ -1246,3 +1246,123 @@ kbd,
     padding: 20px 16px 40px;
   }
 }
+
+/* ---------- charts: categorical slots (validated for CVD and separation, light and dark) ---------- */
+
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #6a4ce2;
+}
+:root[data-theme='dark'] {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #9887ef;
+}
+
+/* A sparkline with its hover readout. */
+.spark {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.spark svg {
+  display: block;
+  overflow: visible;
+  cursor: crosshair;
+}
+.spark-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--raised);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ---------- a session's context ---------- */
+
+.sc-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.sc-seg {
+  min-width: 3px;
+  transition: opacity 0.15s;
+}
+.sc-seg.dim {
+  opacity: 0.3;
+}
+.c-setup {
+  background: var(--ink-4);
+}
+.c-tools {
+  background: var(--series-1);
+}
+.c-claude {
+  background: var(--series-2);
+}
+.c-edits {
+  background: var(--series-3);
+}
+.c-added {
+  background: var(--series-4);
+}
+.sc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.sc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: default;
+}
+.sc-legend-item.on {
+  color: var(--ink);
+}
+.sc-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.sc-advice {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sc-top {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 760px;
+}
+.sc-top-row {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.sc-top-row .mono {
+  font-size: 12px;
+}

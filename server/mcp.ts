@@ -369,7 +369,7 @@ function knownRoots(accounts: Account[], extra: string[]): string[] {
   return [...roots].filter(isDir).sort((x, y) => x.localeCompare(y))
 }
 
-function snapshot(extraRoots: string[]) {
+export function snapshot(extraRoots: string[]) {
   const accounts = listAccounts()
   const entries: Entry[] = []
   const warnings: string[] = []

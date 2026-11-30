@@ -13,6 +13,8 @@ import * as coord from './coord.ts'
 import * as history from './history.ts'
 import * as mcp from './mcp.ts'
 import * as projects from './projects.ts'
+import * as review from './review.ts'
+import * as sessionContext from './session-context.ts'
 import * as sessions from './sessions.ts'
 import * as settings from './settings.ts'
 import * as terminals from './terminals.ts'
@@ -25,7 +27,7 @@ app.set('strict routing', true)
 app.use(middleware)
 app.use(express.json({ limit: '8mb' }))
 
-for (const m of [settings, terminals, sessions, history, workspace, context, mcp, projects, coord]) m.register(app)
+for (const m of [settings, terminals, sessions, history, workspace, context, review, sessionContext, mcp, projects, coord]) m.register(app)
 
 app.get('/api/ping', (_req, res) => {
   res.json({ ok: true, pid: process.pid })

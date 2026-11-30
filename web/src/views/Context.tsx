@@ -10,6 +10,7 @@ import { useStore } from '../lib/store'
 import { Button, Confirm, Empty, Field, Modal, Spinner, Tabs } from '../components/ui'
 import { FolderBrowser } from '../components/FolderBrowser'
 import { Budget } from './context/Budget'
+import { Review } from './context/Review'
 import { FileList } from './context/FileList'
 import { FileEditor, createFile } from './context/FileEditor'
 import { type ContextFile, type ContextImport, type ContextScan, type Kind, baseOf, dirOf, newFileTemplate, storageGet, storageSet } from './context/shared'
@@ -323,6 +324,7 @@ export default function ContextView() {
       ) : (
         <>
           <Budget files={budgetFiles} onDemand={onDemand} showScope={scope === 'project'} onSelect={selectFromBudget} />
+          <Review root={scope === 'project' ? root : null} cwd={(scope === 'project' && root) || globalScan?.claudeDir || home} onOpen={selectFromBudget} />
           <div className="ctx-panes">
             <aside className="panel ctx-side" aria-label={`${scope === 'global' ? 'Global' : projectName} context files`}>
               {!scan && !scanError && (

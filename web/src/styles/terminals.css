@@ -38,6 +38,18 @@
   display: grid;
   gap: 10px;
 }
+.panes {
+  position: relative;
+}
+/* A zoomed pane covers the grid; the others keep their size underneath. */
+.panes.zoomed .pane.zoom {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.panes.zoomed .pane:not(.zoom) {
+  visibility: hidden;
+}
 .panes.l1 {
   grid-template-columns: 1fr;
 }
@@ -118,6 +130,9 @@
   color: #8fa1b0;
   cursor: pointer;
   flex: none;
+}
+.pane-btn.on {
+  color: var(--accent);
 }
 .pane-btn:hover {
   background: rgba(255, 255, 255, 0.07);
