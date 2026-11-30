@@ -86,8 +86,10 @@ old. The GitHub CLI is optional and used for pull requests.
   and a visual permissions editor. **Suggestions** reviews the global or a
   project's context without calling a model: files too large to load every
   time, broken `@imports`, rules that could be scoped with `paths:`, lines
-  repeated across CLAUDE.md files, a MEMORY.md past its 200-line cut-off or
-  out of step with the memory files, memories naming files that are gone,
+  repeated across CLAUDE.md files, a MEMORY.md past its 200-line cut-off,
+  with index lines grown into the memory itself, or out of step with the
+  memory files, memories naming files that are gone (not just on another
+  branch),
   skills, agents, commands and MCP servers unused in recent sessions, a
   missing CLAUDE.md or test instructions, and a CLAUDE.local.md git doesn't
   ignore. It also shows what sessions there really start with (from the usage
