@@ -7,8 +7,9 @@ import { marked } from 'marked'
 marked.setOptions({ gfm: true, breaks: false })
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  // Remote images in hostile files would work as read receipts.
-  if (node.tagName === 'IMG' && !/^data:image\//.test(node.getAttribute('src') || '')) {
+  // Remote images in hostile files would work as read receipts. Local images a
+  // document shows come through Central (see renderDoc in docs.ts).
+  if (node.tagName === 'IMG' && !/^(data:image\/|\/api\/docs\/asset\?)/.test(node.getAttribute('src') || '')) {
     node.setAttribute('alt', node.getAttribute('alt') || 'image')
     node.removeAttribute('src')
     node.removeAttribute('srcset')

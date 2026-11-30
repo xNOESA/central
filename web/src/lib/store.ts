@@ -22,6 +22,10 @@ export interface AppState {
   paletteOpen: boolean
   newSession: null | { cwd?: string; name?: string; prompt?: string }
   theme: 'light' | 'dark'
+  /** Markdown files open in the viewer, and the one shown. */
+  docs: { path: string; name: string }[]
+  docActive: string | null
+  docMode: 'dock' | 'float'
 }
 
 const systemDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches
@@ -38,6 +42,20 @@ let state: AppState = {
   paletteOpen: false,
   newSession: null,
   theme: systemDark() ? 'dark' : 'light',
+  ...(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem('central.docs') || 'null')
+      if (d && Array.isArray(d.docs)) return { docs: d.docs.slice(0, 8), docActive: d.active ?? d.docs[0]?.path ?? null }
+    } catch {}
+    return { docs: [], docActive: null }
+  })(),
+  docMode: (() => {
+    try {
+      return localStorage.getItem('central.doc.mode') === 'float' ? 'float' : 'dock'
+    } catch {
+      return 'dock'
+    }
+  })(),
 }
 
 const listeners = new Set<() => void>()

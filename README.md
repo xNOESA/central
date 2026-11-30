@@ -63,6 +63,14 @@ old. The GitHub CLI is optional and used for pull requests.
   header shows the session's account usage (5 hours, week and Fable) and can move it
   to another account. Links in terminals, including the hyperlinks Claude Code
   prints, open in your default browser (http and https only).
+- **Markdown viewer**: click a `.md` path in a terminal (the plans, handoffs
+  and notes Claude writes), or pick one from the 📄 button in a pane header
+  (recently changed Markdown in that project, plus plan-mode plans), to read
+  it rendered beside the terminals, or float it in a window you can drag and
+  resize over any view. It follows the file as Claude edits it, opens
+  relative links to other Markdown files as tabs, shows local images (never
+  remote ones), and can show the source, copy the path, open it in its default
+  app or show it in Finder. Read-only; any `.md` under your home folder.
 - **Projects**: every repo in your project folders, with git state, plan
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent

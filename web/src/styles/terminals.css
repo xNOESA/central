@@ -154,3 +154,42 @@
   border-color: rgba(255, 255, 255, 0.1);
   color: #e3eaef;
 }
+
+/* ---------- Markdown next to the panes ---------- */
+
+.terms-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 0;
+}
+.terms-body > .panes {
+  flex: 1;
+  min-width: 0;
+}
+.doc-split {
+  flex: none;
+  width: 10px;
+  cursor: col-resize;
+  position: relative;
+}
+.doc-split::after {
+  content: '';
+  position: absolute;
+  top: 40%;
+  bottom: 40%;
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  transition: background 0.15s;
+}
+.doc-split:hover::after {
+  background: var(--accent);
+}
+.doc-dock {
+  flex: none;
+  min-width: 320px;
+  max-width: calc(100% - 360px);
+  display: flex;
+}
