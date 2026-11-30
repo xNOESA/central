@@ -10,7 +10,7 @@ import { CLAUDE_DIR, HOME } from './config.ts'
 import { type ContextFile, type ContextScan, contextRoot, HttpError, scanFor } from './context.ts'
 import { snapshot } from './mcp.ts'
 import { allowRules, covered, instructionsIn, type Repeated, repeatedInstructions, ruleFor } from './insights.ts'
-import { projectSlug, run } from './util.ts'
+import { estimateTokens, projectSlug, run } from './util.ts'
 
 const DAYS = 30
 const WINDOW_MS = DAYS * 24 * 3600 * 1000
@@ -21,6 +21,7 @@ const HUGE_FILE = 6000
 const BIG_TOTAL = 15_000
 const UNSCOPED_RULE = 500
 const MEMORY_LINES = 200
+const LONG_INDEX_LINE = 300 // chars; an index line is a pointer, not the memory
 
 export type Action = 'trim' | 'move' | 'remove' | 'fix' | 'add' | 'tip'
 export interface Finding {
@@ -84,7 +85,20 @@ function usageTotal(u: any): number {
   return (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0)
 }
 
-const emptyFacts = (): TranscriptFacts => ({ start: null, startAt: null, peak: 0, compactions: 0, skills: [], agents: [], commands: [], mcp: [], approvals: {}, approved: 0, approvedOther: 0, corrections: [] })
+const emptyFacts = (): TranscriptFacts => ({
+  start: null,
+  startAt: null,
+  peak: 0,
+  compactions: 0,
+  skills: [],
+  agents: [],
+  commands: [],
+  mcp: [],
+  approvals: {},
+  approved: 0,
+  approvedOther: 0,
+  corrections: [],
+})
 
 /** One transcript's start size, peak, compactions, what it used, the prompts you approved and the instructions you gave. Cached by mtime and size. */
 export async function factsOf(path: string, main: boolean): Promise<TranscriptFacts> {
@@ -144,7 +158,15 @@ export async function factsOf(path: string, main: boolean): Promise<TranscriptFa
       try {
         const rec = JSON.parse(line)
         const c = rec.message?.content
-        const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x?.type === 'text').map((x: any) => x.text).join('\n') : ''
+        const text =
+          typeof c === 'string'
+            ? c
+            : Array.isArray(c)
+              ? c
+                  .filter((x: any) => x?.type === 'text')
+                  .map((x: any) => x.text)
+                  .join('\n')
+              : ''
         if (rec.type === 'user' && !rec.isMeta && text) f.corrections.push(...instructionsIn(text))
       } catch {}
     }
@@ -406,7 +428,31 @@ function duplicateFindings(files: ContextFile[], out: Finding[]) {
   }
 }
 
-function memoryFindings(scan: ContextScan, out: Finding[]) {
+/** Which of these paths (inside the repository at root) exist on some local branch. */
+async function onSomeBranch(root: string, paths: string[]): Promise<Set<string>> {
+  const found = new Set<string>()
+  const inRepo = paths.filter((p) => p.startsWith(root + '/'))
+  if (!inRepo.length) return found
+  const refs = await run('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], { cwd: root, timeout: 5000 })
+  if (refs.code !== 0) return found
+  const branches = refs.stdout.split('\n').filter(Boolean).slice(0, 500)
+  const asked: string[] = []
+  const queries: string[] = []
+  for (const p of inRepo) {
+    for (const b of branches) {
+      asked.push(p)
+      queries.push(`${b}:${p.slice(root.length + 1)}`)
+    }
+  }
+  const res = await run('git', ['cat-file', '--batch-check'], { cwd: root, timeout: 10_000, input: queries.join('\n') + '\n' })
+  if (res.code !== 0) return found
+  res.stdout.split('\n').forEach((line, i) => {
+    if (/^[0-9a-f]{7,} (blob|tree) \d+$/.test(line) && asked[i]) found.add(asked[i])
+  })
+  return found
+}
+
+async function memoryFindings(scan: ContextScan, out: Finding[]) {
   if (scan.scope !== 'project' || !scan.memoryDir) return
   const index = scan.files.find((f) => f.kind === 'memory' && f.name === 'MEMORY.md' && f.exists)
   const memFiles = scan.files.filter((f) => f.kind === 'memory' && f.exists && f.name !== 'MEMORY.md')
@@ -444,6 +490,25 @@ function memoryFindings(scan: ContextScan, out: Finding[]) {
       fileId: index.id,
     })
   }
+  // Index lines that grew into the memory itself: the whole index loads every session.
+  const long = lines.filter((l) => l.length > LONG_INDEX_LINE)
+  if (long.length) {
+    const cost = long.reduce((n, l) => n + estimateTokens(l), 0)
+    const name = (l: string) => l.match(/\[([^\]]+)\]/)?.[1] || l.slice(0, 40)
+    out.push({
+      id: 'memory:long',
+      level: cost >= 1000 ? 2 : 1,
+      action: 'trim',
+      title: `${plural(long.length, 'line')} of MEMORY.md ${long.length === 1 ? 'is' : 'are'} long (~${k(cost)} tokens in every session)`,
+      detail: 'The index loads in full every session; the memory files load only when relevant. Move the detail into the linked file and keep a one-line pointer with a hook.',
+      items: long
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 8)
+        .map((l) => `${name(l)} (${l.length.toLocaleString('en-US')} chars)`),
+      fileId: index.id,
+      tokens: cost,
+    })
+  }
   // Index links to missing files, and memory files nobody links to.
   const linked = new Set<string>()
   for (const m of text.matchAll(/\]\(([^)\s]+\.md)\)/g)) {
@@ -472,8 +537,10 @@ function memoryFindings(scan: ContextScan, out: Finding[]) {
       fileId: orphans[0].id,
     })
   }
-  // Memories naming files that are gone are likely out of date.
-  const stale: string[] = []
+  // Memories naming files that are gone are likely out of date. A file missing
+  // from the checkout may only live on another branch (a brief, a spec under
+  // review): that isn't stale, so ask git before flagging it.
+  const missing: { memory: string; raw: string; abs: string }[] = []
   for (const f of memFiles) {
     const body = textOf(f)
     if (!body) continue
@@ -483,11 +550,16 @@ function memoryFindings(scan: ContextScan, out: Finding[]) {
       const abs = raw.startsWith('~/') ? join(HOME, raw.slice(2)) : isAbsolute(raw) ? raw : resolve(scan.root!, raw)
       if (!abs.startsWith(HOME)) continue
       if (!existsSync(abs)) {
-        stale.push(`${f.name}: ${raw}`)
+        missing.push({ memory: f.name, raw, abs })
         break
       }
     }
   }
+  const onBranch = await onSomeBranch(
+    scan.root!,
+    missing.map((m) => m.abs),
+  )
+  const stale = missing.filter((m) => !onBranch.has(m.abs)).map((m) => `${m.memory}: ${m.raw}`)
   if (stale.length) {
     out.push({
       id: 'memory:stale',
@@ -658,7 +730,8 @@ function sessionFindings(m: Measured, alwaysTokens: number, out: Finding[], scop
       level: 1,
       action: 'tip',
       title: `${m.compacted} of ${m.sessions} recent sessions filled their context and compacted`,
-      detail: 'Compaction keeps a summary and loses detail. Start a fresh session (or /clear) between unrelated tasks, and let subagents do wide searches so their reading stays out of the main conversation.',
+      detail:
+        'Compaction keeps a summary and loses detail. Start a fresh session (or /clear) between unrelated tasks, and let subagents do wide searches so their reading stays out of the main conversation.',
     })
   }
   if (m.startMedian !== null && m.startMedian >= 50_000) {
@@ -692,7 +765,11 @@ function promptFor(scan: ContextScan, findings: Finding[], m: Measured, repeated
     '- rewrite: vague instructions into short, specific ones.',
     '',
   ]
-  if (m.sessions) lines.push(`Sessions${scan.scope === 'project' ? ' here' : ''} start at about ${k(m.startMedian || 0)} tokens (median of the last ${m.sessions}); ${m.compacted} compacted.`, '')
+  if (m.sessions)
+    lines.push(
+      `Sessions${scan.scope === 'project' ? ' here' : ''} start at about ${k(m.startMedian || 0)} tokens (median of the last ${m.sessions}); ${m.compacted} compacted.`,
+      '',
+    )
   if (findings.length) {
     lines.push('Central’s automatic review found:')
     for (const f of findings) lines.push(`- ${f.title}${f.items?.length ? ` (${f.items.slice(0, 15).join(', ')})` : ''}`)
@@ -718,7 +795,7 @@ export async function review(root: string | null): Promise<Review> {
   const findings: Finding[] = []
   sizeFindings(scan.files, findings, scope)
   duplicateFindings(files, findings)
-  memoryFindings(scan, findings)
+  await memoryFindings(scan, findings)
   unusedFindings(scan.files, used, findings, scope)
   mcpFindings(root, used, findings)
   await additionFindings(scan, findings)
