@@ -12,6 +12,8 @@ export const DATA_DIR = process.env.CENTRAL_HOME || join(HOME, '.central-cmd')
  *  CS_* variables of whatever session launched us). */
 export const CS_HOME = join(HOME, '.claude-sessions')
 export const CLAUDE_DIR = join(HOME, '.claude')
+/** Codex's shared store (cs links each Codex account's sessions here). */
+export const CODEX_DIR = process.env.CS_CODEX_DIR || join(HOME, '.codex')
 export const CLAUDE_JSON = join(HOME, '.claude.json')
 
 export const PORT = Number(process.env.CENTRAL_PORT || 7477)

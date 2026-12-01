@@ -1,4 +1,4 @@
-// Start a Claude Code session through cs, in a terminal Central owns.
+// Start a Claude Code or Codex session through cs, in a terminal Central owns.
 import { useEffect, useMemo, useState } from 'react'
 import { FolderOpen, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
@@ -31,6 +31,14 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
   const [prompt, setPrompt] = useState(initial.prompt || '')
   const [flags, setFlags] = useState(settings?.defaultClaudeArgs || '')
   const [busy, setBusy] = useState(false)
+  // The account decides the tool: a Codex account starts Codex.
+  const codex = accounts.find((a) => a.name === account)?.kind === 'codex'
+  const pick = (name: string) => {
+    const next = accounts.find((a) => a.name === name)?.kind === 'codex'
+    // The default flags are Claude's; don't hand them to Codex, or lose them coming back.
+    if (next !== codex) setFlags(next ? '' : settings?.defaultClaudeArgs || '')
+    setAccount(name)
+  }
   const close = () => setState({ newSession: null })
 
   useEffect(() => {
@@ -43,8 +51,8 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
       .catch(() => {})
   }, [initial.cwd])
 
-  // Suggest the account with the most headroom, unless one is set.
-  const signedIn = useMemo(() => accounts.filter((a) => a.signedIn !== false), [accounts])
+  // Suggest the Claude account with the most headroom, unless one is set.
+  const signedIn = useMemo(() => accounts.filter((a) => a.signedIn !== false && a.kind !== 'codex'), [accounts])
   useEffect(() => {
     if (account || !signedIn.length) return
     const best = [...signedIn].sort((a, b) => (accountLoad(a) ?? 50) - (accountLoad(b) ?? 50))[0]
@@ -70,7 +78,7 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
   return (
     <Modal
       title="New session"
-      sub="Starts Claude Code with cs in a terminal here. You can move it to another account later."
+      sub="Starts Claude Code, or Codex on a Codex account, with cs in a terminal here."
       onClose={close}
       wide
       footer={
@@ -109,14 +117,17 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
               onCancel={() => setBrowsing(false)}
             />
           )}
-          <Field label="Name" hint="Shown on the dashboard. Leave empty to let Claude name it.">
+          <Field label="Name" hint={codex ? 'Shown on the dashboard.' : 'Shown on the dashboard. Leave empty to let Claude name it.'}>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fix the relay" />
           </Field>
           <Field label="First message" hint="Sent once when the session starts.">
-            <textarea className="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="What should Claude work on?" />
+            <textarea className="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={codex ? 'What should Codex work on?' : 'What should Claude work on?'} />
           </Field>
-          <Field label="Claude flags" hint={<>Repeated whenever the session is relaunched, for example <code>--model opus</code></>}>
-            <input className="input mono" value={flags} onChange={(e) => setFlags(e.target.value)} placeholder="--model opus" />
+          <Field
+            label={codex ? 'Codex flags' : 'Claude flags'}
+            hint={codex ? <>Passed to codex, for example <code>-m gpt-5-codex</code></> : <>Repeated whenever the session is relaunched, for example <code>--model opus</code></>}
+          >
+            <input className="input mono" value={flags} onChange={(e) => setFlags(e.target.value)} placeholder={codex ? '-m gpt-5-codex' : '--model opus'} />
           </Field>
         </div>
 
@@ -139,10 +150,11 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
                     alignItems: 'flex-start',
                   }}
                 >
-                  <input type="radio" name="acct" checked={account === a.name} disabled={off} onChange={() => setAccount(a.name)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
+                  <input type="radio" name="acct" checked={account === a.name} disabled={off} onChange={() => pick(a.name)} style={{ marginTop: 3, accentColor: 'var(--accent)' }} />
                   <div className="grow col" style={{ gap: 5 }}>
                     <div className="row" style={{ gap: 6 }}>
                       <b style={{ fontWeight: 650 }}>{a.name}</b>
+                      {a.kind === 'codex' && <span className="chip lavender">Codex</span>}
                       <span className="muted xs truncate">{off ? 'signed out' : a.email}</span>
                     </div>
                     <div className="row xs muted" style={{ gap: 8 }}>

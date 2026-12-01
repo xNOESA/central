@@ -250,6 +250,7 @@ export function register(app: Express) {
   app.get('/api/sessions/:id/context', async (req, res) => {
     const id = String(req.params.id)
     const s = findSession(id)
+    if (s?.agent === 'codex') return res.status(404).json({ error: "Central can't break down a Codex session's context yet." })
     const path = safePath(s?.transcriptPath || transcriptPath(id) || '')
     if (!path) return res.status(404).json({ error: 'No conversation recorded for this session yet.' })
     try {

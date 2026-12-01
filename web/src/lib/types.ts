@@ -9,8 +9,12 @@ export interface BackgroundTask {
   detail: string // the command, agent type or workflow name
 }
 
+/** Which tool a session runs and an account signs in to. */
+export type Agent = 'claude' | 'codex'
+
 export interface Session {
   id: string
+  agent: Agent
   name: string
   project: string
   projectRoot: string
@@ -50,6 +54,7 @@ export interface UsageBar {
 
 export interface Account {
   name: string
+  kind: Agent
   label: string
   email: string
   org: string

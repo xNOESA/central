@@ -5,16 +5,17 @@ import { api } from '../lib/api'
 import { ago, shortPath } from '../lib/format'
 import { navigate } from '../lib/router'
 import { toast, useStore } from '../lib/store'
-import type { Account, TermInfo } from '../lib/types'
+import type { Account, Agent, TermInfo } from '../lib/types'
 
 function AddAccount({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
+  const [kind, setKind] = useState<Agent>('claude')
   const [busy, setBusy] = useState(false)
   const valid = /^[a-z0-9][a-z0-9_-]{0,30}$/.test(name)
   const go = async () => {
     setBusy(true)
     try {
-      const t = await api.post<TermInfo>('/api/accounts', { name })
+      const t = await api.post<TermInfo>('/api/accounts', { name, kind })
       onClose()
       navigate(`/terminals/${t.id}`)
     } catch (e: any) {
@@ -26,7 +27,11 @@ function AddAccount({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Add an account"
-      sub="cs creates a config folder for it, linked to your shared history, then opens Claude's sign-in in a terminal."
+      sub={
+        kind === 'codex'
+          ? "cs creates a Codex home folder for it, linked to your shared Codex sessions in ~/.codex, then opens Codex's sign-in in a terminal."
+          : "cs creates a config folder for it, linked to your shared history, then opens Claude's sign-in in a terminal."
+      }
       onClose={onClose}
       footer={
         <>
@@ -39,6 +44,16 @@ function AddAccount({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      <Field label="Signs in to">
+        <div className="row" style={{ gap: 8 }}>
+          <Button variant={kind === 'claude' ? 'primary' : 'quiet'} size="sm" onClick={() => setKind('claude')}>
+            Claude
+          </Button>
+          <Button variant={kind === 'codex' ? 'primary' : 'quiet'} size="sm" onClick={() => setKind('codex')}>
+            OpenAI Codex
+          </Button>
+        </div>
+      </Field>
       <Field label="Name" hint="The short name you'll pick it by, e.g. work or personal. Lower-case letters, numbers, - and _.">
         <input className="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} onKeyDown={(e) => e.key === 'Enter' && valid && go()} />
       </Field>
@@ -64,6 +79,7 @@ function AccountBlock({ a }: { a: Account }) {
       title={
         <>
           {a.name}
+          {a.kind === 'codex' && <span className="chip">Codex</span>}
           {a.plan && <span className="chip lavender">{a.plan}</span>}
           {a.signedIn === false && <span className="chip rose">signed out</span>}
         </>
@@ -123,7 +139,7 @@ function AccountBlock({ a }: { a: Account }) {
       {removing && (
         <Confirm
           title={`Remove ${a.name}?`}
-          body="cs signs it out and deletes its config folder. Your shared history in ~/.claude is untouched."
+          body={`cs signs it out and deletes its config folder. Your shared history in ${a.kind === 'codex' ? '~/.codex' : '~/.claude'} is untouched.`}
           confirm="Remove account"
           danger
           onDone={remove}
@@ -158,7 +174,7 @@ export default function AccountsView() {
           <div>
             <h1 className="view-title">Accounts</h1>
             <p className="view-sub">
-              Claude accounts cs can run sessions under.{' '}
+              Claude and Codex accounts cs can run sessions under.{' '}
               {status?.usageAt ? `Usage read ${ago(status.usageAt)}.` : ''}
             </p>
           </div>
@@ -178,7 +194,8 @@ export default function AccountsView() {
         </div>
         {accounts.length === 0 && <Empty icon={<Users size={26} />} title="No accounts yet" action={<Button onClick={() => setAdding(true)}>Add account</Button>} />}
         <p className="small muted" style={{ marginTop: 22, maxWidth: '72ch', lineHeight: 1.6 }}>
-          Usage is read by asking Claude Code itself, every five minutes while Central is open. It makes no model call. Costs are at API
+          Usage is read by asking Claude Code itself, every five minutes while Central is open. It makes no model call. Codex accounts
+          show the limits Codex last reported in a session, so they update while a Codex session runs. Costs are at API
           prices, so on a subscription they show how much was used, not what you paid. Moving a session to an account in another
           organization means Claude can't reuse its earlier thinking there.
         </p>
