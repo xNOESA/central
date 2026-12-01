@@ -1,5 +1,5 @@
 // The one live connection: status pushes, terminal streams, notifications.
-import { setState, toast } from './store'
+import { native, setState, toast } from './store'
 import { navigate } from './router'
 
 type Listener = (msg: any) => void
@@ -44,6 +44,7 @@ export function connect() {
     if (msg.t === 'status') setState({ status: msg.status })
     else if (msg.t === 'term.list') setState({ terms: msg.terms })
     else if (msg.t === 'notify') {
+      if (msg.desktop) native({ notify: { id: msg.sessionId || '', title: msg.title, body: msg.body } })
       toast(
         {
           title: msg.title,

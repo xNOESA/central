@@ -273,8 +273,13 @@ function build(): Status {
 }
 
 function notify(s: Session) {
-  hub.broadcast({ t: 'notify', kind: 'needs_you', sessionId: s.id, title: s.name, body: `${s.project} is waiting for you` })
-  if (!settings().desktopNotifications) return
+  const desktop = !!settings().desktopNotifications
+  hub.broadcast({ t: 'notify', kind: 'needs_you', sessionId: s.id, title: s.name, body: `${s.project} is waiting for you`, desktop })
+  if (!desktop) return
+  // Central.app posts its own notification (with its name and icon, opening the
+  // session on click). osascript's would be attributed to Script Editor, so it's
+  // only the fallback for when the app isn't open.
+  if (hub.appConnected) return
   const esc = (x: string) => x.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   execFile(
     '/usr/bin/osascript',
