@@ -69,7 +69,7 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy()
     return
   }
-  wss.handleUpgrade(req, socket, head, (ws) => hub.add(ws))
+  wss.handleUpgrade(req, socket, head, (ws) => hub.add(ws, { app: /CentralApp/.test(req.headers['user-agent'] || '') }))
 })
 
 const PID_FILE = join(DATA_DIR, 'server.json')

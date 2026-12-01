@@ -4,13 +4,14 @@
 // the window or quitting the app leaves terminals and agents running), then
 // shows it in a WKWebView. Build with mac/build.sh.
 import AppKit
+import UserNotifications
 import WebKit
 
 let defaults = Bundle.main.infoDictionary ?? [:]
 let centralRoot = (defaults["CentralRoot"] as? String) ?? (NSHomeDirectory() + "/src/central-cmd")
 let nodePath = (defaults["CentralNode"] as? String) ?? "/usr/bin/env node"
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate, UNUserNotificationCenterDelegate {
   var window: NSWindow!
   var webView: WKWebView!
   var spinner: NSProgressIndicator!
@@ -20,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     buildMenu()
     buildWindow()
     startServer()
+    UNUserNotificationCenter.current().delegate = self
+    // Ask up front, so macOS's permission prompt comes at launch, not with the first alert.
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -224,6 +228,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     if let badge = body["badge"] as? String {
       NSApp.dockTile.badgeLabel = badge.isEmpty ? nil : badge
+    }
+    if let n = body["notify"] as? [String: Any] {
+      postNotification(id: n["id"] as? String ?? "", title: n["title"] as? String ?? "Central", body: n["body"] as? String ?? "")
+    }
+  }
+
+  // MARK: notifications
+
+  // A session needs you. Posted by the app (not the server's osascript) so it
+  // carries Central's name and icon, and clicking it opens that session.
+  func postNotification(id: String, title: String, body: String) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+      guard granted else {
+        if let error { NSLog("Central: notifications not allowed: \(error.localizedDescription)") }
+        return
+      }
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.subtitle = "Central"
+      content.body = body
+      content.sound = UNNotificationSound(named: UNNotificationSoundName("Tink"))
+      content.userInfo = ["sessionId": id]
+      // One notification per session: a newer one replaces the old.
+      let req = UNNotificationRequest(identifier: id.isEmpty ? UUID().uuidString : "session-\(id)", content: content, trigger: nil)
+      center.add(req) { error in
+        if let error { NSLog("Central: couldn't post a notification: \(error.localizedDescription)") }
+      }
+    }
+  }
+
+  // While Central is frontmost the page shows its own toast, so stay quiet.
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    completionHandler([])
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+    let id = response.notification.request.content.userInfo["sessionId"] as? String ?? ""
+    DispatchQueue.main.async {
+      self.window.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+      // Percent-encoded, the id is safe inside a JS string literal.
+      if let safe = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))), !safe.isEmpty {
+        self.webView.evaluateJavaScript("location.hash = '#/sessions/\(safe)'")
+      }
+      completionHandler()
     }
   }
 

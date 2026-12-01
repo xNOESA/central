@@ -2,7 +2,7 @@
 // terminal streams. Messages are JSON objects with a `t` (type) field.
 import type { WebSocket } from 'ws'
 
-export type Client = WebSocket & { subs?: Set<string> }
+export type Client = WebSocket & { subs?: Set<string>; app?: boolean }
 type Handler = (client: Client, msg: any) => void
 
 const clients = new Set<Client>()
@@ -10,7 +10,9 @@ const handlers = new Map<string, Handler>()
 const closeHooks: ((c: Client) => void)[] = []
 
 export const hub = {
-  add(ws: Client) {
+  /** app: the socket is Central.app's web view (its user agent says CentralApp). */
+  add(ws: Client, opts: { app?: boolean } = {}) {
+    ws.app = !!opts.app
     clients.add(ws)
     ws.on('message', (raw) => {
       let msg: any
@@ -41,5 +43,10 @@ export const hub = {
   },
   get size() {
     return clients.size
+  },
+  /** True while Central.app is open, so it can post native notifications itself. */
+  get appConnected() {
+    for (const c of clients) if (c.app && c.readyState === 1) return true
+    return false
   },
 }
