@@ -83,11 +83,12 @@ function listAccounts(): Account[] {
     out.push({ name: 'default', isDefault: true, configDir: null, configFile: CLAUDE_JSON, claudeDir: CLAUDE_DIR })
   }
   const file = TEST_HOME ? join(TEST_HOME, 'accounts.json') : join(CS_HOME, 'accounts.json')
-  const raw = readJSON<Record<string, { Name?: string; ConfigDir?: string }>>(file, {})
+  const raw = readJSON<Record<string, { Name?: string; ConfigDir?: string; Kind?: string }>>(file, {})
   for (const [key, a] of Object.entries(raw || {})) {
     const name = a?.Name || key
     const dir = a?.ConfigDir
-    if (!dir || name === 'default' || !NAME_RE.test(name)) continue
+    // Codex accounts have no Claude Code config, so no MCP servers to manage here.
+    if (!dir || name === 'default' || !NAME_RE.test(name) || a?.Kind === 'codex') continue
     out.push({ name, isDefault: false, configDir: dir, configFile: join(dir, '.claude.json'), claudeDir: dir })
   }
   return out

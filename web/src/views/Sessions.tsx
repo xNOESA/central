@@ -9,10 +9,26 @@ import { renderMarkdown } from '../lib/markdown'
 import { ago, duration, money, shortPath } from '../lib/format'
 import { enc, navigate, useRoute } from '../lib/router'
 import { setState, toast, useStore } from '../lib/store'
-import type { HistoryItem, Message, Session, TermInfo } from '../lib/types'
+import type { Agent, HistoryItem, Message, Session, TermInfo } from '../lib/types'
 
-function ResumeDialog({ id, title, cwd, profile, onClose }: { id: string; title: string; cwd?: string; profile?: string; onClose: () => void }) {
-  const accounts = useStore((s) => s.status?.accounts) || []
+function ResumeDialog({
+  id,
+  title,
+  cwd,
+  profile,
+  agent = 'claude',
+  onClose,
+}: {
+  id: string
+  title: string
+  cwd?: string
+  profile?: string
+  agent?: Agent
+  onClose: () => void
+}) {
+  // A Codex session resumes under a Codex account, a Claude one under a Claude account.
+  const accounts = (useStore((s) => s.status?.accounts) || []).filter((a) => a.kind === agent)
+  const codex = agent === 'codex'
   const [account, setAccount] = useState(profile || '')
   const [compact, setCompact] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -59,15 +75,17 @@ function ResumeDialog({ id, title, cwd, profile, onClose }: { id: string; title:
           ))}
         </select>
       </Field>
-      {crossOrg && (
+      {!codex && crossOrg && (
         <p className="small" style={{ color: 'var(--sand)' }}>
           {account} is in another organization, so Claude can't reuse its earlier thinking there. Compacting first avoids the slowdown.
         </p>
       )}
-      <label className="row small" style={{ color: 'var(--ink-2)' }}>
-        <Toggle checked={compact} onChange={setCompact} label="Compact first" />
-        Compact the conversation first if the organization changes
-      </label>
+      {!codex && (
+        <label className="row small" style={{ color: 'var(--ink-2)' }}>
+          <Toggle checked={compact} onChange={setCompact} label="Compact first" />
+          Compact the conversation first if the organization changes
+        </label>
+      )}
     </Modal>
   )
 }
@@ -147,6 +165,7 @@ function SessionDetail({ s }: { s: Session }) {
         <div className="row" style={{ gap: 10 }}>
           <StateDot state={s.state} />
           <span className="chip">{s.stateLabel}</span>
+          {s.agent === 'codex' && <span className="chip lavender">Codex</span>}
           {s.notAllowed && <span className="chip rose">account not allowed here</span>}
         </div>
         <h2>{s.name}</h2>
@@ -164,7 +183,7 @@ function SessionDetail({ s }: { s: Session }) {
               Resume
             </Button>
           )}
-          {s.running && s.managed && (
+          {s.running && s.managed && s.agent !== 'codex' && (
             <Button icon={<ArrowRightLeft size={14} />} onClick={() => setSwitching(true)}>
               Move to another account
             </Button>
@@ -239,7 +258,7 @@ function SessionDetail({ s }: { s: Session }) {
       <Conversation id={s.id} live={s.running} />
 
       {switching && <SwitchDialog session={s} onClose={() => setSwitching(false)} />}
-      {resuming && <ResumeDialog id={s.id} title={s.name} cwd={s.cwd} profile={s.profile} onClose={() => setResuming(false)} />}
+      {resuming && <ResumeDialog id={s.id} title={s.name} cwd={s.cwd} profile={s.profile} agent={s.agent} onClose={() => setResuming(false)} />}
     </div>
   )
 }

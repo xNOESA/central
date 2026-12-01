@@ -1,10 +1,11 @@
 // Past sessions, read from Claude Code's shared history (~/.claude/projects).
 // The transcript format is internal to Claude Code; everything here degrades
 // to "unknown" rather than fail. Large files are only read at head and tail.
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Express } from 'express'
-import { CLAUDE_DIR } from './config.ts'
+import { CLAUDE_DIR, CODEX_DIR } from './config.ts'
+import { findSession } from './sessions.ts'
 
 export interface HistoryItem {
   id: string
@@ -149,7 +150,54 @@ function toolSummary(c: any): string {
   return `${c.name}${arg ? ' · ' + String(arg).split('\n')[0].slice(0, 120) : ''}`
 }
 
-export function recentMessages(id: string, max = 80): Message[] {
+/** The tail of a Codex session's log as conversation lines. */
+function codexMessages(path: string, max: number): Message[] {
+  const size = statSync(path).size
+  const start = Math.max(0, size - 3 * 1024 * 1024)
+  const out: Message[] = []
+  for (const r of lines(readSlice(path, start, size - start), start > 0)) {
+    if (r.type !== 'event_msg') continue
+    const at = r.timestamp || null
+    // Paginated history (Codex's default) logs each finished item; older logs
+    // have user_message / agent_message and the *_end tool events.
+    const p = r.payload?.type === 'item_completed' ? { ...(r.payload.item || {}), type: r.payload.item?.type } : r.payload || {}
+    const text = (parts: any) =>
+      (Array.isArray(parts) ? parts.map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('\n') : '').trim()
+    const cmdOf = (c: any) => (Array.isArray(c) ? c.join(' ') : String(c || '')).split('\n')[0].slice(0, 120)
+    const files = (c: any) => Object.keys(c || {}).join(', ').slice(0, 120)
+    if (p.type === 'UserMessage' && text(p.content)) out.push({ role: 'user', text: text(p.content), at })
+    else if (p.type === 'AgentMessage' && text(p.content)) out.push({ role: 'assistant', text: text(p.content), at })
+    else if (p.type === 'CommandExecution') out.push({ role: 'tool', text: `shell · ${cmdOf(p.command)}`, at })
+    else if (p.type === 'FileChange') out.push({ role: 'tool', text: `apply_patch · ${files(p.changes)}`, at })
+    else if (p.type === 'user_message' && typeof p.message === 'string' && p.message.trim()) out.push({ role: 'user', text: p.message.trim(), at })
+    else if (p.type === 'agent_message' && typeof p.message === 'string' && p.message.trim()) out.push({ role: 'assistant', text: p.message.trim(), at })
+    else if (p.type === 'exec_command_end') out.push({ role: 'tool', text: `shell · ${cmdOf(p.command)}`, at })
+    else if (p.type === 'patch_apply_end') out.push({ role: 'tool', text: `apply_patch · ${files(p.changes)}`, at })
+  }
+  const merged: Message[] = []
+  for (const m of out) {
+    const last = merged[merged.length - 1]
+    if (m.role === 'tool' && last?.role === 'tool') last.text += '\n' + m.text
+    else merged.push({ ...m })
+  }
+  return merged.slice(-max)
+}
+
+/** A Codex session log Central may read: a rollout file under the shared ~/.codex/sessions. */
+function codexLog(path: string | undefined): string | null {
+  if (!path) return null
+  try {
+    const real = realpathSync(path)
+    const base = realpathSync(join(CODEX_DIR, 'sessions'))
+    return real.startsWith(base + '/') && /\/rollout-[^/]+\.jsonl$/.test(real) ? real : null
+  } catch {
+    return null
+  }
+}
+
+export function recentMessages(id: string, max = 80, codexPath?: string): Message[] {
+  const log = codexLog(codexPath)
+  if (log) return codexMessages(log, max)
   const path = transcriptPath(id)
   if (!path) return []
   const size = statSync(path).size
@@ -188,6 +236,7 @@ export function register(app: Express) {
     res.json(listHistory(Math.min(1000, Number(req.query.limit) || 300)))
   })
   app.get('/api/history/:id/messages', (req, res) => {
-    res.json(recentMessages(req.params.id))
+    const s = findSession(req.params.id)
+    res.json(recentMessages(req.params.id, 80, s?.agent === 'codex' ? s.transcriptPath : undefined))
   })
 }

@@ -24,8 +24,12 @@ export interface BackgroundTask {
   detail: string // the command, agent type or workflow name
 }
 
+/** Which tool a session runs and an account signs in to (cs 0.5.0+). */
+export type Agent = 'claude' | 'codex'
+
 export interface Session {
   id: string
+  agent: Agent
   name: string
   project: string
   projectRoot: string
@@ -58,6 +62,7 @@ export interface Session {
 
 export interface Account {
   name: string
+  kind: Agent
   label: string
   email: string
   org: string
@@ -187,6 +192,7 @@ function build(): Status {
     const what = backgroundSummary(background)
     sessions.push({
       id,
+      agent: s.Agent === 'codex' || r.Agent === 'codex' ? 'codex' : 'claude',
       name: s.Name || r.Session || id.slice(0, 8),
       project: r.Project || (root ? basename(root) : '—'),
       projectRoot: root,
@@ -238,6 +244,7 @@ function build(): Status {
     const label: string = a.Label || ''
     return {
       name,
+      kind: (a.Kind || registry[name]?.Kind) === 'codex' ? 'codex' : 'claude',
       label,
       email: label.includes('@') ? label.split(' ')[0] : '',
       org: a.Org || '',
@@ -369,14 +376,31 @@ function splitArgs(s: string) {
   return (s || '').trim().split(/\s+/).filter(Boolean)
 }
 
-export function startSession(o: { cwd: string; account?: string; name?: string; prompt?: string; claudeArgs?: string; title?: string }) {
+/** Whether a registered account is a Codex login. */
+function isCodexAccount(name: string | undefined) {
+  return !!name && getStatus().accounts.some((a) => a.name === name && a.kind === 'codex')
+}
+
+/**
+ * The extra flags for a launch. The default flags in Settings are Claude's, so
+ * a Codex session only gets flags passed for it.
+ */
+function launchFlags(given: string | undefined, codex: boolean) {
+  return splitArgs(given ?? (codex ? '' : settings().defaultClaudeArgs))
+}
+
+export function startSession(o: { cwd: string; account?: string; agent?: string; name?: string; prompt?: string; claudeArgs?: string; title?: string }) {
   const argv = [CS_BIN, 'new']
-  const account = o.account || settings().defaultAccount
+  // The default account in Settings is a Claude one; asking for Codex without
+  // naming an account lets cs pick among the Codex accounts.
+  const account = o.account || (o.agent === 'codex' ? '' : settings().defaultAccount)
+  const codex = o.agent === 'codex' || isCodexAccount(account)
+  if (codex) argv.push('--codex')
   if (account) argv.push('-a', account)
   // cs reads the value after -n/--prompt verbatim, but keep a leading dash from looking like a flag.
   if (o.name) argv.push('-n', o.name.replace(/^-+/, '').trim() || 'session')
   if (o.prompt) argv.push('--prompt', o.prompt.startsWith('-') ? ' ' + o.prompt : o.prompt)
-  const extra = splitArgs(o.claudeArgs ?? settings().defaultClaudeArgs)
+  const extra = launchFlags(o.claudeArgs, codex)
   if (extra.length) argv.push('--', ...extra)
   const t = spawnTerminal({ title: o.title || o.name || 'New session', cwd: o.cwd, kind: 'session', argv })
   setTimeout(tick, 1500)
@@ -425,6 +449,7 @@ export function register(app: Express) {
     const b = req.body || {}
     if (!b.cwd || typeof b.cwd !== 'string' || !existsSync(b.cwd)) return res.status(400).json({ error: 'Choose a folder that exists.' })
     if (b.account && !ACCOUNT.test(String(b.account))) return res.status(400).json({ error: 'Not an account name.' })
+    if (b.agent !== undefined && b.agent !== 'claude' && b.agent !== 'codex') return res.status(400).json({ error: 'Not a tool Central can start.' })
     if (b.name !== undefined && typeof b.name !== 'string') return res.status(400).json({ error: 'Name must be text.' })
     if (b.prompt !== undefined && typeof b.prompt !== 'string') return res.status(400).json({ error: 'First message must be text.' })
     res.json(startSession(b))
@@ -438,7 +463,7 @@ export function register(app: Express) {
     if (b.account) argv.push('-a', String(b.account))
     if (b.compact) argv.push('--compact')
     if (b.force) argv.push('--force')
-    const extra = splitArgs(b.claudeArgs ?? settings().defaultClaudeArgs)
+    const extra = launchFlags(b.claudeArgs, s?.agent === 'codex' || isCodexAccount(b.account))
     if (extra.length) argv.push('--', ...extra)
     const t = spawnTerminal({
       title: s?.name || b.title || 'Resumed session',
@@ -462,6 +487,9 @@ export function register(app: Express) {
   app.post('/api/sessions/:id/switch', async (req, res) => {
     const b = req.body || {}
     if (!b.account || !ACCOUNT.test(String(b.account))) return res.status(400).json({ error: 'Choose an account.' })
+    if (findSession(req.params.id)?.agent === 'codex') {
+      return res.json({ ok: false, message: "A running Codex session can't change account. End it, then resume it under the other account." })
+    }
     const args = ['switch', req.params.id, String(b.account)]
     if (b.mode === 'compact') args.push('--compact')
     if (b.mode === 'as-is') args.push('--yes')
@@ -479,7 +507,10 @@ export function register(app: Express) {
   app.post('/api/accounts', (req, res) => {
     const name = String(req.body?.name || '').trim()
     if (!/^[a-z0-9][a-z0-9_-]{0,30}$/.test(name)) return res.status(400).json({ error: 'Use lower-case letters, numbers, - or _.' })
-    res.json(spawnTerminal({ title: `Sign in: ${name}`, kind: 'command', argv: [CS_BIN, 'account', 'add', name] }))
+    const codex = req.body?.kind === 'codex'
+    const argv = [CS_BIN, 'account', 'add', name]
+    if (codex) argv.push('--codex')
+    res.json(spawnTerminal({ title: `Sign in: ${name}${codex ? ' (Codex)' : ''}`, kind: 'command', argv }))
   })
   app.post('/api/accounts/:name/login', (req, res) => {
     res.json(spawnTerminal({ title: `Sign in: ${req.params.name}`, kind: 'command', argv: [CS_BIN, 'account', 'login', req.params.name] }))

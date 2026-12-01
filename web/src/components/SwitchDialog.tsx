@@ -16,7 +16,8 @@ interface Result {
 }
 
 export function SwitchDialog({ session, onClose }: { session: Session; onClose: () => void }) {
-  const accounts = useStore((s) => s.status?.accounts) || []
+  // A session moves between accounts of its own tool only.
+  const accounts = (useStore((s) => s.status?.accounts) || []).filter((a) => a.kind === session.agent)
   const [target, setTarget] = useState('')
   const [force, setForce] = useState(false)
   const [busy, setBusy] = useState(false)

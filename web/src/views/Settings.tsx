@@ -196,11 +196,13 @@ export default function SettingsView() {
           <Row title="Default account" hint="Preselected when you start a session. Otherwise Central suggests the account with the most headroom.">
             <select className="select" style={{ width: 220 }} value={settings.defaultAccount} onChange={(e) => patch({ defaultAccount: e.target.value })}>
               <option value="">Most headroom</option>
-              {accounts.map((a) => (
-                <option key={a.name} value={a.name}>
-                  {a.name}
-                </option>
-              ))}
+              {accounts
+                .filter((a) => a.kind !== 'codex')
+                .map((a) => (
+                  <option key={a.name} value={a.name}>
+                    {a.name}
+                  </option>
+                ))}
             </select>
           </Row>
           <Row title="Default Claude flags" hint={<>Passed to claude after <code>--</code>, for example <code>--model opus</code>.</>}>
