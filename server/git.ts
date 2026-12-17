@@ -5,6 +5,7 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Express } from 'express'
 import { GH_BIN, GIT_BIN, HOME } from './config.ts'
+import { noteGitHubRefused } from './github-auth.ts'
 import { run } from './util.ts'
 
 const MAX_CHANGES = 200
@@ -216,6 +217,8 @@ async function readGitHub(cwd: string): Promise<GitHubInfo> {
     gh(cwd, ['pr', 'list', '--limit', '10', '--json', 'number,title,url,isDraft,headRefName,updatedAt,author,statusCheckRollup']),
     gh(cwd, ['run', 'list', '--limit', '8', ...(branch ? ['--branch', branch] : []), '--json', 'databaseId,workflowName,displayTitle,status,conclusion,url,headSha,createdAt']),
   ])
+  // Refused: the saved sign-in is no longer good, so check it now.
+  if (/HTTP 401|Bad credentials/i.test(prs.stderr + runs.stderr)) noteGitHubRefused()
   if (prs.code !== 0 && runs.code !== 0) return empty(firstLine(prs.stderr, 'gh could not reach GitHub.'))
 
   const out: GitHubInfo = { note: null, pulls: [], runs: [], at: Date.now() }

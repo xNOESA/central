@@ -10,6 +10,7 @@ import { basename, join } from 'node:path'
 import type { Express } from 'express'
 import { cleanEnv, CS_BIN, CS_HOME, HOME } from './config.ts'
 import { checkCs, csCheck } from './cs.ts'
+import { type GitHubAuth, gitHubAuth, onGitHubChange } from './github-auth.ts'
 import { hub } from './hub.ts'
 import { type LastPrompt, lastPrompt } from './last-prompt.ts'
 import { settings } from './settings.ts'
@@ -91,6 +92,7 @@ export interface Status {
   csVersion: string
   csMin: string // the oldest cs Central works with
   csProblem: string | null // cs missing, unreadable or too old; shown on every view
+  github: GitHubAuth // whether GitHub accepts the saved gh sign-in
   computedAt: number | null
   usageAt: number | null
   refreshing: boolean
@@ -277,6 +279,7 @@ function build(): Status {
     csVersion: cs.version,
     csMin: cs.min,
     csProblem: cs.problem,
+    github: gitHubAuth(),
     computedAt,
     usageAt,
     refreshing,
@@ -424,6 +427,7 @@ export function register(app: Express) {
   app.use('/api/sessions/:id', checkSession)
   app.use('/api/accounts/:name', checkAccount)
   setInterval(tick, 2000)
+  onGitHubChange(tick)
   // First a quick read of what cs already knows, then fresh usage.
   slow(false)
     .then(() => readSignedIn())
