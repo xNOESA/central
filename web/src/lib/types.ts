@@ -12,6 +12,12 @@ export interface BackgroundTask {
 /** Which tool a session runs and an account signs in to. */
 export type Agent = 'claude' | 'codex'
 
+/** The last message a person sent in a session. */
+export interface LastPrompt {
+  text: string
+  at: string | null
+}
+
 export interface Session {
   id: string
   agent: Agent
@@ -42,6 +48,7 @@ export interface Session {
   plan: string
   notAllowed: boolean
   transcriptPath: string
+  lastPrompt: LastPrompt | null
   terminalId?: string
 }
 

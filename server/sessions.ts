@@ -11,6 +11,7 @@ import type { Express } from 'express'
 import { cleanEnv, CS_BIN, CS_HOME, HOME } from './config.ts'
 import { checkCs, csCheck } from './cs.ts'
 import { hub } from './hub.ts'
+import { type LastPrompt, lastPrompt } from './last-prompt.ts'
 import { settings } from './settings.ts'
 import { earlyExit, killTerminal, lastLine, linkSession, spawnTerminal, terminalForPid } from './terminals.ts'
 import { isAlive, readJSON, run } from './util.ts'
@@ -57,6 +58,8 @@ export interface Session {
   plan: string
   notAllowed: boolean
   transcriptPath: string
+  /** The last message a person sent; read only for sessions in a Central terminal. */
+  lastPrompt: LastPrompt | null
   terminalId?: string
 }
 
@@ -190,6 +193,7 @@ function build(): Status {
     const root = s.ProjectRoot || s.Cwd || ''
     const background = state === 'background' ? backgroundOf(s.Background) : []
     const what = backgroundSummary(background)
+    const terminalId = running && s.WrapperPID ? terminalForPid(s.WrapperPID) : undefined
     sessions.push({
       id,
       agent: s.Agent === 'codex' || r.Agent === 'codex' ? 'codex' : 'claude',
@@ -225,7 +229,8 @@ function build(): Status {
       plan: r.Plan && r.Plan !== '—' ? r.Plan : '',
       notAllowed: Boolean(r.NotAllowed),
       transcriptPath: s.TranscriptPath || '',
-      terminalId: running && s.WrapperPID ? terminalForPid(s.WrapperPID) : undefined,
+      lastPrompt: terminalId ? lastPrompt(s.TranscriptPath || '') : null,
+      terminalId,
     })
   }
   for (const s of sessions) if (s.terminalId) linkSession(s.terminalId, s.id, s.name)

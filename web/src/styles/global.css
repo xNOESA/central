@@ -521,6 +521,12 @@ select {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+/* Examples in empty fields read as hints, not as text already typed. */
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 0.75;
+}
 .input.mono,
 .textarea.mono {
   font-family: var(--mono);

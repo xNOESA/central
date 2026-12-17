@@ -1,5 +1,6 @@
 // One xterm.js view attached to a server-side PTY. Several views may attach
-// to the same terminal; the server replays scrollback on attach.
+// to the same terminal; on attach the server sends a snapshot of the screen
+// and scrollback, with the size it was drawn at.
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -134,6 +135,10 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     term.loadAddon(uni)
     term.unicode.activeVersion = '11'
     term.open(host.current)
+    // A new theme object, even with the same colours, makes xterm draw everything afresh.
+    const applyTheme = () => {
+      term.options.theme = { ...PALETTE, background: termBg() }
+    }
     // GPU rendering is opt-in (Settings); the DOM renderer works everywhere.
     let useGl = false
     try {
@@ -145,6 +150,21 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
         const gl = new WebglAddon()
         gl.onContextLoss(() => gl.dispose())
         term.loadAddon(gl)
+        // All panes share one cache of drawn letters. When it fills, xterm
+        // merges its pages and moves the rest, and a pane can't always tell
+        // that a page it has a copy of was replaced: it goes on drawing from
+        // the old copy, so pieces of other letters show up until a resize.
+        // So after a merge, upload and draw everything again, once the frame
+        // it happened in is done. (scripts/atlas-test.mjs checks this.)
+        let due = false
+        gl.onRemoveTextureAtlasCanvas(() => {
+          if (due) return
+          due = true
+          setTimeout(() => {
+            due = false
+            if (termRef.current === term) applyTheme()
+          }, 0)
+        })
       })
       .catch(() => {})
 
@@ -156,7 +176,10 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     })
 
     let lastSize = ''
+    // While a snapshot is being written the view keeps the snapshot's size.
+    let restoring = 0
     const doFit = () => {
+      if (restoring) return
       try {
         fit.fit()
       } catch {
@@ -166,18 +189,58 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       if (size !== lastSize && term.cols > 0) {
         lastSize = size
         send({ t: 'term.resize', id, cols: term.cols, rows: term.rows })
+        touched()
       }
     }
+
+    // Once the terminal has gone quiet, tell the server what this view shows.
+    // The server compares it with its own copy and sends a new snapshot if
+    // they differ, so a view that has gone wrong puts itself right.
+    let unchecked = false
+    let lastChange = 0
+    const touched = () => {
+      unchecked = true
+      lastChange = Date.now()
+    }
+    const checker = setInterval(() => {
+      if (!unchecked || restoring || Date.now() - lastChange < 1500 || document.visibilityState !== 'visible') return
+      unchecked = false
+      // After whatever is still being written.
+      term.write('', () => {
+        if (unchecked || restoring || termRef.current !== term) return
+        const buf = term.buffer.active
+        const lines: string[] = []
+        for (let y = 0; y < term.rows; y++) lines.push(buf.getLine(buf.baseY + y)?.translateToString(true) ?? '')
+        send({ t: 'term.check', id, cols: term.cols, rows: term.rows, lines })
+      })
+    }, 1000)
 
     const offs = [
       on('term.replay', (m) => {
         if (m.id !== id) return
-        term.reset()
-        term.write(m.d)
         setExited(m.exited ? { code: m.exited.code } : null)
-        requestAnimationFrame(doFit)
+        term.reset()
+        // A snapshot only reads right at the size it was taken at. So take
+        // that size first, and go to the pane's size once it is written: the
+        // text then reflows as it would have on screen, and the program is
+        // told the new size and draws again.
+        if (m.cols > 0 && m.rows > 0) {
+          term.resize(m.cols, m.rows)
+          lastSize = `${m.cols}x${m.rows}`
+        }
+        const turn = ++restoring
+        term.write(m.d, () => {
+          if (turn !== restoring) return // a newer snapshot is on its way in
+          restoring = 0
+          doFit()
+          touched()
+        })
       }),
-      on('term.out', (m) => m.id === id && term.write(m.d)),
+      on('term.out', (m) => {
+        if (m.id !== id) return
+        term.write(m.d)
+        touched()
+      }),
       on('term.exit', (m) => m.id === id && setExited({ code: m.code })),
       on('term.gone', (m) => m.id === id && setGone(true)),
       on('open', () => send({ t: 'term.attach', id })),
@@ -185,10 +248,13 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
     const dataSub = term.onData((d) => send({ t: 'term.in', id, d }))
     send({ t: 'term.attach', id })
 
-    let raf = 0
+    // One resize once the pane's size has settled. A resize per frame of a
+    // window drag makes the program redraw each time, and each redraw over
+    // re-wrapped lines can leave a copy of its output behind in the scrollback.
+    let settle: ReturnType<typeof setTimeout> | undefined
     const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(doFit)
+      clearTimeout(settle)
+      settle = setTimeout(doFit, 150)
     })
     ro.observe(host.current)
     const onFocus = () => {
@@ -196,12 +262,9 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       doFit()
     }
     host.current.addEventListener('focusin', onFocus)
-    if (autoFocus) setTimeout(() => term.focus(), 30)
 
     // Follow theme changes.
-    const mo = new MutationObserver(() => {
-      term.options.theme = { ...PALETTE, background: termBg() }
-    })
+    const mo = new MutationObserver(applyTheme)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
     const el = host.current
@@ -211,11 +274,20 @@ export function TerminalView({ id, autoFocus = true, info }: { id: string; autoF
       mdLinks.dispose()
       ro.disconnect()
       mo.disconnect()
+      clearInterval(checker)
+      clearTimeout(settle)
       el.removeEventListener('focusin', onFocus)
       send({ t: 'term.detach', id })
       termRef.current = null
       term.dispose()
     }
+  }, [id])
+
+  // Focus moves between panes without building the terminal again.
+  useEffect(() => {
+    if (!autoFocus) return
+    const timer = setTimeout(() => termRef.current?.focus(), 30)
+    return () => clearTimeout(timer)
   }, [id, autoFocus])
 
   const close = async () => {
