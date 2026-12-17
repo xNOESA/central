@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs'
 import type { Express } from 'express'
 import { GH_BIN, HOME } from './config.ts'
+import { listTerminals, spawnTerminal } from './terminals.ts'
 import { run } from './util.ts'
 
 export interface GitHubAuth {
@@ -24,6 +25,8 @@ const REFUSED_MS = 60_000
 let current: GitHubAuth = { state: 'unknown', login: '', detail: '', checkedAt: null }
 let checking: Promise<GitHubAuth> | null = null
 let lastRefused = 0
+/** The sign-in terminal while it runs, so a second click goes to it. */
+let signingIn = ''
 const listeners: (() => void)[] = []
 
 /** Judges `gh auth status --json hosts` for github.com's active account. */
@@ -45,7 +48,7 @@ export function judgeAuth(code: number, stdout: string): GitHubAuth {
   const error = String(a.error || a.state || '')
   // gh says "error" for no network too; only GitHub's own refusal is a sign-out.
   if (a.state === 'error' && /\b401\b|Bad credentials/i.test(error)) {
-    return { state: 'error', login, detail: 'GitHub says the saved token is no longer valid (401).', checkedAt: at }
+    return { state: 'error', login, detail: 'GitHub says the saved token is no longer valid.', checkedAt: at }
   }
   return { state: 'unknown', login, detail: error.split('\n')[0].slice(0, 200), checkedAt: at }
 }
@@ -93,5 +96,20 @@ export function register(app: Express) {
   setInterval(() => void checkGitHub(), EVERY_MS)
   app.post('/api/github/check', async (_req, res) => {
     res.json(await checkGitHub())
+  })
+  // Signs in again in a terminal pane: gh shows a code and opens GitHub in the browser.
+  app.post('/api/github/login', (_req, res) => {
+    if (!GH_BIN || !existsSync(GH_BIN)) return res.status(400).json({ error: 'The GitHub CLI (gh) is not installed.' })
+    const open = listTerminals().find((t) => t.id === signingIn && !t.exited)
+    if (open) return res.json(open)
+    const t = spawnTerminal({
+      title: 'Sign in to GitHub',
+      kind: 'command',
+      // The scopes the token had: gh's defaults plus workflow.
+      argv: [GH_BIN, 'auth', 'login', '--hostname', 'github.com', '--web', '--git-protocol', 'https', '--scopes', 'workflow'],
+      onExit: () => void checkGitHub(),
+    })
+    signingIn = t.id
+    res.json(t)
   })
 }

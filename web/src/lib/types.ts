@@ -80,6 +80,14 @@ export interface Account {
   addedAt: string | null
 }
 
+/** Whether GitHub accepts the saved gh sign-in (server/github-auth.ts). */
+export interface GitHubAuth {
+  state: 'ok' | 'error' | 'unknown' | 'missing'
+  login: string
+  detail: string
+  checkedAt: number | null
+}
+
 export interface Status {
   sessions: Session[]
   accounts: Account[]
@@ -87,6 +95,7 @@ export interface Status {
   csVersion: string
   csMin: string
   csProblem: string | null
+  github?: GitHubAuth
   computedAt: number | null
   usageAt: number | null
   refreshing: boolean

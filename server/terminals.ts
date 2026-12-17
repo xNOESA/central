@@ -104,6 +104,8 @@ export interface SpawnOpts {
   sessionId?: string
   cols?: number
   rows?: number
+  /** Called once when the process ends. */
+  onExit?: (code: number) => void
 }
 
 export function spawnTerminal(o: SpawnOpts): TermInfo {
@@ -158,6 +160,7 @@ export function spawnTerminal(o: SpawnOpts): TermInfo {
     t.exited = { code: exitCode, at: Date.now() }
     hub.broadcast({ t: 'term.exit', id, code: exitCode })
     announce()
+    o.onExit?.(exitCode)
   })
   terms.set(id, t)
   announce()

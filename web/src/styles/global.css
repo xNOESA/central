@@ -147,6 +147,23 @@ select {
   font-size: 12px;
 }
 
+/* GitHub refused the saved sign-in: the same banner, with a button. */
+.gh-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gh-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+.gh-banner .gh-detail {
+  color: var(--ink-2);
+}
+.gh-banner .btn {
+  flex: none;
+}
+
 @media (max-width: 720px) {
   .cs-banner {
     margin: 12px 16px 0;
