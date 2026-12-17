@@ -74,6 +74,12 @@ export function checkGitHub(): Promise<GitHubAuth> {
   return checking
 }
 
+/** Checks afresh: a check already running may have read the sign-in from before (after a sign-in, say). */
+export async function recheckGitHub(): Promise<GitHubAuth> {
+  if (checking) await checking
+  return checkGitHub()
+}
+
 export function gitHubAuth(): GitHubAuth {
   return current
 }
@@ -107,7 +113,7 @@ export function register(app: Express) {
       kind: 'command',
       // The scopes the token had: gh's defaults plus workflow.
       argv: [GH_BIN, 'auth', 'login', '--hostname', 'github.com', '--web', '--git-protocol', 'https', '--scopes', 'workflow'],
-      onExit: () => void checkGitHub(),
+      onExit: () => void recheckGitHub(),
     })
     signingIn = t.id
     res.json(t)
