@@ -11,6 +11,8 @@ import { hub } from './hub.ts'
 import * as context from './context.ts'
 import * as coord from './coord.ts'
 import * as docs from './docs.ts'
+import * as git from './git.ts'
+import * as githubAuth from './github-auth.ts'
 import * as history from './history.ts'
 import * as mcp from './mcp.ts'
 import * as projects from './projects.ts'
@@ -28,7 +30,7 @@ app.set('strict routing', true)
 app.use(middleware)
 app.use(express.json({ limit: '8mb' }))
 
-for (const m of [settings, terminals, sessions, history, workspace, context, review, sessionContext, mcp, projects, coord, docs]) m.register(app)
+for (const m of [settings, terminals, sessions, history, workspace, context, review, sessionContext, mcp, projects, coord, docs, git, githubAuth]) m.register(app)
 
 app.get('/api/ping', (_req, res) => {
   res.json({ ok: true, pid: process.pid })

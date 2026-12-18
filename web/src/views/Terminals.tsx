@@ -1,9 +1,11 @@
 // The terminal workspace: tabs across the top, one to four panes below.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRightLeft, Columns2, FileText, Grid2x2, Info, Maximize2, Minimize2, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
+import { ArrowRightLeft, Columns2, FileText, GitBranch, Grid2x2, Info, Maximize2, Minimize2, Pencil, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import '../styles/terminals.css'
 import { DocPicker, DocViewer } from '../components/DocViewer'
+import { GitPanel } from '../components/GitPanel'
 import { openShell } from '../components/Palette'
+import { PinnedPrompt } from '../components/PinnedPrompt'
 import { SwitchDialog } from '../components/SwitchDialog'
 import { TermIcon } from '../components/TermIcon'
 import { TerminalView } from '../components/TerminalView'
@@ -36,7 +38,12 @@ interface Zoom {
   toggle: () => void
 }
 
-function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session?: Session; focused: boolean; zoom?: Zoom; onClose: () => void }) {
+interface GitToggle {
+  open: boolean
+  toggle: () => void
+}
+
+function PaneHead({ t, session, focused, zoom, git, onClose }: { t: TermInfo; session?: Session; focused: boolean; zoom?: Zoom; git: GitToggle; onClose: () => void }) {
   const [switching, setSwitching] = useState(false)
   const [picking, setPicking] = useState<DOMRect | null>(null)
   const rename = async () => {
@@ -71,6 +78,9 @@ function PaneHead({ t, session, focused, zoom, onClose }: { t: TermInfo; session
         onClick={(e) => setPicking(picking ? null : e.currentTarget.getBoundingClientRect())}
       >
         <FileText size={13} />
+      </button>
+      <button className={`pane-btn ${git.open ? 'on' : ''}`} title={git.open ? 'Hide Git' : 'Show Git beside this terminal'} aria-pressed={git.open} onClick={git.toggle}>
+        <GitBranch size={13} />
       </button>
       <button className="pane-btn" title="Rename" onClick={rename}>
         <Pencil size={12} />
@@ -125,6 +135,17 @@ export default function TerminalsView() {
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
+
+  // Each terminal can have a Git panel on its right; which ones do is remembered.
+  const [gitOpen, setGitOpen] = useState<Record<string, boolean>>(() => load('central.term.git', {}))
+  useEffect(() => save('central.term.git', gitOpen), [gitOpen])
+  useEffect(() => {
+    if (!terms.length) return // not loaded yet
+    setGitOpen((g) => {
+      const kept = Object.fromEntries(Object.entries(g).filter(([id, on]) => on && terms.some((t) => t.id === id)))
+      return Object.keys(kept).length === Object.keys(g).length ? g : kept
+    })
+  }, [terms])
 
   useEffect(() => save('central.term.layout', layout), [layout])
   useEffect(() => save('central.term.panes', panes), [panes])
@@ -266,6 +287,7 @@ export default function TerminalsView() {
           {panes.slice(0, layout).map((id, i) => {
             const t = terms.find((x) => x.id === id)
             const covered = zoomed && focus !== i
+            const prompt = t && sessionFor(t)?.lastPrompt
             return (
               <div
                 key={i}
@@ -290,6 +312,7 @@ export default function TerminalsView() {
                             }
                           : undefined
                       }
+                      git={{ open: !!gitOpen[t.id], toggle: () => setGitOpen((g) => ({ ...g, [t.id]: !g[t.id] })) }}
                       onClose={() =>
                         setPanes((p) => {
                           const n = [...p]
@@ -298,7 +321,11 @@ export default function TerminalsView() {
                         })
                       }
                     />
-                    <TerminalView key={t.id} id={t.id} info={t} autoFocus={focus === i} />
+                    {prompt && <PinnedPrompt key={`prompt-${t.id}`} prompt={prompt} />}
+                    <div className="pane-body">
+                      <TerminalView key={t.id} id={t.id} info={t} autoFocus={focus === i} />
+                      {gitOpen[t.id] && <GitPanel key={`git-${t.id}`} cwd={sessionFor(t)?.cwd || t.cwd} paused={covered} />}
+                    </div>
                   </>
                 ) : (
                   <div className="pane-empty">

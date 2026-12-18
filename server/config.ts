@@ -42,7 +42,7 @@ export function which(name: string, extra: string[] = []): string | null {
 export const CS_BIN = process.env.CENTRAL_CS_BIN || which('cs') || join(HOME, 'src', 'claude-sessions', 'cs')
 export const CLAUDE_BIN = which('claude') || 'claude'
 export const GIT_BIN = which('git') || 'git'
-export const GH_BIN = which('gh')
+export const GH_BIN = process.env.CENTRAL_GH_BIN || which('gh')
 
 /**
  * The environment for anything we launch. Central may itself have been

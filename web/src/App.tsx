@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { CheckCircle2, Info, KeyRound, X, XCircle } from 'lucide-react'
 import { DocFloat } from './components/DocViewer'
 import { Drawer } from './components/Drawer'
@@ -8,7 +8,7 @@ import { NAV, Rail } from './components/Rail'
 import { Spinner } from './components/ui'
 import { api } from './lib/api'
 import { navigate, useRoute } from './lib/router'
-import { applyTheme, dismissToast, getState, native, setState, useStore } from './lib/store'
+import { applyTheme, dismissToast, getState, native, setState, toast, useStore } from './lib/store'
 import type { Settings, Status, TermInfo } from './lib/types'
 import TodayView from './views/Today'
 
@@ -177,6 +177,7 @@ export default function App() {
             <InlineCode text={status.csProblem} />
           </div>
         )}
+        {status?.github?.state === 'error' && <GitHubBanner detail={status.github.detail} />}
         <Suspense
           fallback={
             <div className="empty" style={{ flex: 1 }}>
@@ -192,6 +193,32 @@ export default function App() {
       {palette && <Palette />}
       {newSession && <NewSessionDialog initial={newSession} />}
       <Toasts />
+    </div>
+  )
+}
+
+/** GitHub refused the saved sign-in: sign in again from a terminal pane. */
+function GitHubBanner({ detail }: { detail: string }) {
+  const [busy, setBusy] = useState(false)
+  const signIn = async () => {
+    setBusy(true)
+    try {
+      const t = await api.post<TermInfo>('/api/github/login')
+      navigate(`/terminals/${t.id}`)
+    } catch (e: any) {
+      toast({ title: 'Could not start the sign-in', body: e.message, kind: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="cs-banner gh-banner" role="alert">
+      <span>
+        <InlineCode text="GitHub refused Central's saved sign-in, so `gh` in your sessions fails with 401." /> {detail && <span className="gh-detail">{detail}</span>}
+      </span>
+      <button className="btn sm" onClick={signIn} disabled={busy}>
+        Sign in to GitHub
+      </button>
     </div>
   )
 }

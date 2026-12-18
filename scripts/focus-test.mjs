@@ -18,7 +18,7 @@ let ok = true
 const fields = [
   ['Name', 'input.input:not(.mono)'],
   ['First message', 'textarea'],
-  ['Claude flags', 'input.mono'],
+  ['Launch flags', 'input.mono'],
 ]
 for (const [label, sel] of fields) {
   await page.click(`.modal ${sel}`)

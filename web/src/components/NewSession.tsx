@@ -124,10 +124,10 @@ export function NewSessionDialog({ initial }: { initial: { cwd?: string; name?: 
             <textarea className="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={codex ? 'What should Codex work on?' : 'What should Claude work on?'} />
           </Field>
           <Field
-            label={codex ? 'Codex flags' : 'Claude flags'}
-            hint={codex ? <>Passed to codex, for example <code>-m gpt-5-codex</code></> : <>Repeated whenever the session is relaunched, for example <code>--model opus</code></>}
+            label="Launch flags"
+            hint={codex ? <>Passed to <code>codex</code> when the session starts.</> : <>Passed to <code>claude</code>, and again whenever the session is relaunched.</>}
           >
-            <input className="input mono" value={flags} onChange={(e) => setFlags(e.target.value)} placeholder={codex ? '-m gpt-5-codex' : '--model opus'} />
+            <input className="input mono" value={flags} onChange={(e) => setFlags(e.target.value)} placeholder={codex ? 'e.g. -m gpt-5-codex' : 'e.g. --model opus'} />
           </Field>
         </div>
 
