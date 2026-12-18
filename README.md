@@ -10,6 +10,8 @@ session action goes through `cs`, so its guards (session locks, allowed
 accounts, organization checks) still apply, and the `cs` dashboard and Central
 always agree.
 
+![Central's Today view: what the agents are doing, sessions waiting for you, usage on every account, recent projects and notes](docs/images/today.jpg)
+
 ## Run it
 
 New here? [docs/SETUP.md](docs/SETUP.md) walks through everything from a new
@@ -36,7 +38,7 @@ sessions can be resumed later.
 | `central url` | Print the sign-in link |
 | `central logs` | Show the server log |
 
-Requirements: macOS, Node 22.18+, and `cs` 0.4.0 or newer (`make install` in
+Requirements: macOS, Node 22.18+, and `cs` 0.5.0 or newer (`make install` in
 claude-sessions). Central checks `cs version` when it starts and whenever the
 binary changes, and shows a banner on every view while `cs` is missing or too
 old. The GitHub CLI is optional and used for pull requests.
@@ -54,6 +56,8 @@ old. The GitHub CLI is optional and used for pull requests.
   and when to compact or clear), resume it under any account, or move a running session to
   another account (including the cross-organization choice: compact first or
   switch as is).
+
+  ![A session's detail: its state, account and model, and what fills its context, by kind](docs/images/session-detail.jpg)
 - **Terminals**: real terminals (node-pty + xterm.js) with tabs, one, two or
   four panes, and a drawer you can pull up anywhere with ⌘J or ⌘\`. In the
   grid, any pane can fill the whole area for a while (its ⤢ button, a
@@ -62,7 +66,10 @@ old. The GitHub CLI is optional and used for pull requests.
   alive across reloads. Sessions started from Central run here, and the pane
   header shows the session's account usage (5 hours, week and Fable) and can move it
   to another account. Links in terminals, including the hyperlinks Claude Code
-  prints, open in your default browser (http and https only).
+  prints, open in your default browser (http and https only). The branch
+  button in a pane header opens a **Git panel** beside that terminal: the
+  branch, what has changed, recent commits, and pull requests and CI runs
+  from GitHub.
 - **Markdown viewer**: click a `.md` path in a terminal (the plans, handoffs
   and notes Claude writes), or pick one from the 📄 button in a pane header
   (recently changed Markdown in that project, plus plan-mode plans), to read
@@ -71,6 +78,8 @@ old. The GitHub CLI is optional and used for pull requests.
   relative links to other Markdown files as tabs, shows local images (never
   remote ones), and can show the source, copy the path, open it in its default
   app or show it in Finder. Read-only; any `.md` under your home folder.
+
+  ![A terminal with its Git panel open, and a README rendered in the Markdown viewer beside it](docs/images/terminals-git.jpg)
 - **Projects**: every repo in your project folders, with git state, plan
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent
@@ -80,6 +89,8 @@ old. The GitHub CLI is optional and used for pull requests.
   is changing; Today lists those overlaps across all projects. The data comes
   from `cs coord overview` (see "Sessions working in the same repository" in
   the claude-sessions README).
+
+  ![A project's overview: its sessions, recent commits, who is working there now, changed files, pull requests and branches](docs/images/project-detail.jpg)
 - **Context**: every file Claude loads for global or project scope:
   CLAUDE.md files and their `@imports`, rules, memory, agents, commands,
   skills and settings. An always-loaded token budget, an editor with preview,
@@ -102,6 +113,8 @@ old. The GitHub CLI is optional and used for pull requests.
   commands such as rm or git push are never suggested). **Review with Claude**
   opens a new session with all of that, which proposes edits and asks before
   making them.
+
+  ![The Context view for a project: the always-loaded token budget, suggestions, and CLAUDE.md in the editor](docs/images/context-project.jpg)
 - **MCP servers**: user, local, project and plugin servers across all
   accounts. A presence grid shows which account has which server. Add, edit,
   copy between accounts, paste JSON, and run health checks. Writes go through
