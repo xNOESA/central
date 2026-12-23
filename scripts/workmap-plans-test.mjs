@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findPlans, parsePlanDoc, pathsIn, planSlug } from '../server/workmap-plans.ts'
+import { fileMatches, findPlans, parsePlanDoc, pathsIn, planSlug } from '../server/workmap-plans.ts'
 
 let failures = 0
 const is = (label, got, want) => {
@@ -81,6 +81,37 @@ is('"Tasks" is not a task', parsePlanDoc('x.md', '## Tasks\n\n- [ ] one\n'), nul
 is('slug without a date', planSlug('PLAN.md'), 'PLAN')
 is('nested parentheses', pathsIn('`a/b.ts` (see `x.y` (and `z.w`)) and `c/d.ts`'), ['a/b.ts', 'c/d.ts'])
 is('headings with dots and dashes', parsePlanDoc('x.md', '### Task 3. Third\n#### Task 4 - Fourth\n').tasks.map((t) => [t.n, t.title]), [[3, 'Third'], [4, 'Fourth']])
+
+// Tasks named by letter and number, under sections that name their files.
+const AREAS = `# Fixes
+
+## Area A: The website (\`site/page/**\`, \`site/test/*.ts\`)
+
+Words.
+
+### Task A1: Progress
+- [ ] one
+
+### Task A2: Errors
+- [ ] one
+
+## Area B: No files named
+
+### Task B1: Reader
+
+**Files:** Create \`Sources/Streak.swift\`; modify \`Models.swift\`, \`Store.swift\`; test \`Tests/StreakTests.swift\`.
+
+- [ ] one
+`
+const areas = parsePlanDoc('fixes.md', AREAS)
+is('tasks named by letter and number', areas.tasks.map((t) => [t.id, t.n, t.title]), [['A1', null, 'Progress'], ['A2', null, 'Errors'], ['B1', null, 'Reader']])
+is("a section's paths belong to its tasks", areas.tasks.map((t) => t.area), [['site/page/**', 'site/test/*.ts'], ['site/page/**', 'site/test/*.ts'], []])
+is('files on one line', areas.tasks[2].files, { create: ['Sources/Streak.swift'], modify: ['Models.swift', 'Store.swift'], test: ['Tests/StreakTests.swift'] })
+is('a whole path', [fileMatches('server/a.ts', 'server/a.ts'), fileMatches('server/a.ts', 'web/server/a.ts')], [true, false])
+is('a name alone', [fileMatches('Models.swift', 'Sources/Data/Models.swift'), fileMatches('Models.swift', 'Sources/OtherModels.swift')], [true, false])
+is('a folder', [fileMatches('server/', 'server/x/a.ts'), fileMatches('server/', 'web/server.ts')], [true, false])
+is('**', [fileMatches('site/page/**', 'site/page/a/b.ts'), fileMatches('site/page/**', 'site/pages/a.ts'), fileMatches('src/**/*.test.ts', 'src/a.test.ts')], [true, false, true])
+is('*', [fileMatches('site/test/*.ts', 'site/test/a.ts'), fileMatches('site/test/*.ts', 'site/test/deep/a.ts'), fileMatches('App/Audio/*', 'App/Audio/Mic.swift')], [true, false, true])
 
 // Two checkouts holding the same plan.
 const dir = mkdtempSync(join(tmpdir(), 'central-workmap-plans-'))

@@ -7,12 +7,15 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative } from 'node:path'
 
 export interface PlanTask {
-  /** The task's number as text, or L<line> for a task heading without one. */
+  /** The task's label as written ("3", "B2"), or L<line> for a task heading without one. */
   id: string
+  /** The label as a number, when it is one. */
   n: number | null
   title: string
   line: number
   files: { create: string[]; modify: string[]; test: string[] }
+  /** Paths its section's heading names, shared with the section's other tasks. */
+  area: string[]
   steps: { total: number; checked: number }
 }
 
@@ -35,9 +38,9 @@ export interface PlanCopy {
 export const PLANS_DIR = join('docs', 'superpowers', 'plans')
 
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
-const TASK = /^Task\b\s*(\d+)?\s*[:.—–-]?\s*(.*)$/i
+const TASK = /^Task\b\s*([A-Za-z]{0,2}\d+[A-Za-z]?)?\s*[:.—–-]?\s*(.*)$/i
 const CHECKBOX = /^\s*[-*]\s+\[([ xX])\]/
-const FILES = /^\s*\*\*Files:?\*\*:?\s*$/i
+const FILES = /^\s*\*\*Files:?\*\*:?\s*(.*)$/i
 const FILE_LINE = /^\s*[-*]\s+(Create|Modify|Test)s?:\s*(.*)$/i
 const LIST_ITEM = /^\s*[-*]\s+(?!\[[ xX]\])/
 
@@ -47,22 +50,56 @@ export function planSlug(file: string) {
     .replace(/^\d{4}-\d{2}-\d{2}-/, '')
 }
 
-/** The paths named in backticks on a Files line; code in parentheses is a note, not a path. */
-export function pathsIn(text: string): string[] {
+/**
+ * The paths named in backticks on a Files line; code in parentheses is a
+ * note, not a path. A heading keeps its paths in parentheses and may name
+ * them with * (loose).
+ */
+export function pathsIn(text: string, loose = false): string[] {
   let t = text
-  for (let prev = ''; prev !== t; ) {
+  for (let prev = ''; !loose && prev !== t; ) {
     prev = t
     t = t.replace(/\([^()]*\)/g, ' ')
   }
   const out: string[] = []
   for (const m of t.matchAll(/`([^`]+)`/g)) {
     let p = m[1].trim().replace(/:\d+(-\d+)?$/, '')
-    if (!p || /[\s<>*]/.test(p) || p.startsWith('~') || p.startsWith('/') || p.startsWith('-')) continue
+    if (!p || /[\s<>]/.test(p) || (!loose && p.includes('*')) || p.startsWith('~') || p.startsWith('/') || p.startsWith('-')) continue
     if (p.startsWith('./')) p = p.slice(2)
     if (!p.includes('/') && !/\.[A-Za-z0-9]+$/.test(p)) continue
     if (!out.includes(p)) out.push(p)
   }
   return out
+}
+
+const globs = new Map<string, RegExp>()
+
+/**
+ * Whether a path in the repository is one a plan lists. A plan may name a
+ * file by its whole path, by its name alone ("Models.swift"), by a folder
+ * ("server/") or with * and ** ("web/src/**").
+ */
+export function fileMatches(listed: string, rel: string): boolean {
+  if (listed === rel) return true
+  if (listed.endsWith('/')) return rel.startsWith(listed)
+  if (listed.includes('*')) {
+    let re = globs.get(listed)
+    if (!re) {
+      const body = listed
+        .split(/(\*\*\/?|\*)/)
+        .map((part) => (part === '**/' ? '(?:.*/)?' : part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+        .join('')
+      re = new RegExp(`^${body}$`)
+      globs.set(listed, re)
+    }
+    return re.test(rel)
+  }
+  return !listed.includes('/') && rel.endsWith('/' + listed)
+}
+
+/** Every path a task lists as its own. */
+export function taskFiles(t: PlanTask): string[] {
+  return [...t.files.create, ...t.files.modify, ...t.files.test]
 }
 
 /** A plan file's tasks, or null when it has no task heading (a ledger, notes). */
@@ -73,6 +110,7 @@ export function parsePlanDoc(file: string, text: string): PlanDoc | null {
   let task: PlanTask | null = null
   let level = 0
   let inFiles = false
+  let area: string[] = []
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i].replace(/\r$/, '')
@@ -83,13 +121,16 @@ export function parsePlanDoc(file: string, text: string): PlanDoc | null {
       const depth = h[1].length
       const t = depth >= 2 ? TASK.exec(h[2]) : null
       if (t) {
-        const n = t[1] ? Number(t[1]) : null
-        task = { id: n === null ? `L${i + 1}` : String(n), n, title: t[2].trim(), line: i + 1, files: { create: [], modify: [], test: [] }, steps: { total: 0, checked: 0 } }
+        const n = t[1] && /^\d+$/.test(t[1]) ? Number(t[1]) : null
+        task = { id: t[1] || `L${i + 1}`, n, title: t[2].trim(), line: i + 1, files: { create: [], modify: [], test: [] }, area, steps: { total: 0, checked: 0 } }
         level = depth
         tasks.push(task)
       } else {
         if (depth === 1 && !title) title = h[2]
-        if (task && depth <= level) task = null
+        if (!task || depth <= level) {
+          task = null
+          area = pathsIn(h[2], true)
+        }
       }
       continue
     }
@@ -101,8 +142,14 @@ export function parsePlanDoc(file: string, text: string): PlanDoc | null {
       if (box[1] !== ' ') task.steps.checked++
     }
     if (fence) continue
-    if (FILES.test(raw)) {
+    const files: RegExpExecArray | null = FILES.exec(raw)
+    if (files) {
       inFiles = true
+      // On one line: "Create `a`; modify `b`, `c`; test `d`."
+      for (const part of files[1].split(';')) {
+        const kind = /^\s*(create|modify|test)/i.exec(part)?.[1].toLowerCase() as 'create' | 'modify' | 'test' | undefined
+        for (const p of pathsIn(part)) if (!task.files[kind || 'modify'].includes(p)) task.files[kind || 'modify'].push(p)
+      }
       continue
     }
     if (!inFiles || !raw.trim()) continue
