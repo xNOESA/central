@@ -76,7 +76,8 @@ const globs = new Map<string, RegExp>()
 
 /**
  * Whether a path in the repository is one a plan lists. A plan may name a
- * file by its whole path, by its name alone ("Models.swift"), by a folder
+ * file by its whole path, by the end of it ("Sources/Core/Models.swift" for
+ * a file in Packages/Core/, or "Models.swift" alone), by a folder
  * ("server/") or with * and ** ("web/src/**").
  */
 export function fileMatches(listed: string, rel: string): boolean {
@@ -94,7 +95,8 @@ export function fileMatches(listed: string, rel: string): boolean {
     }
     return re.test(rel)
   }
-  return !listed.includes('/') && rel.endsWith('/' + listed)
+  // The end of a path, or a folder named without its closing slash.
+  return rel.endsWith('/' + listed) || rel.startsWith(listed + '/') || rel.includes('/' + listed + '/')
 }
 
 /** Every path a task lists as its own. */

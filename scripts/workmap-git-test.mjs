@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePlanDoc } from '../server/workmap-plans.ts'
-import { aheadOf, changedIn, checkouts, defaultBranch, looksDone, taskEvidence, trailers, trailersIn } from '../server/workmap-git.ts'
+import { aheadOf, changedIn, checkouts, defaultBranch, looksDone, madeBy, partlyThere, planDay, taskEvidence, trailers, trailersIn } from '../server/workmap-git.ts'
 import { PLAN, PLAN_REL, buildRepo, git, put } from './workmap-fixture.mjs'
 
 let failures = 0
@@ -45,17 +45,39 @@ const refs = ['main', 'feature-x']
 const [e1, e2, e3] = await Promise.all(plan.tasks.map((t) => taskEvidence(root, refs, t, PLAN_REL, all)))
 is('task 1: its files are there, on main', [e1.exists, e1.missing, e1.on], [['server/a.ts', 'scripts/a-test.mjs'], [], 'main'])
 is('task 1: the commit that added them', e1.commits.map((c) => c.subject), ['Add the first module'])
-is('task 1 looks done, though the plan was written after the commit', looksDone(e1, plan.tasks[0]), true)
-is('task 2 only modifies: done by the commit that names it', [e2.trailer?.task, looksDone(e2, plan.tasks[1])], ['2', true])
-is('task 3: its file is not there', [e3.missing, e3.on, looksDone(e3, plan.tasks[2])], [['web/c.tsx'], '', false])
-is('a task that only modifies, with no commit naming it', looksDone({ ...e2, trailer: null }, plan.tasks[1]), false)
+is('task 1 looks done, though the plan file was written after the commit', looksDone(e1), true)
+is('task 2 only modifies: done by the commit that names it', [e2.trailer?.task, looksDone(e2)], ['2', true])
+is('task 3: its file is not there', [e3.missing, e3.on, looksDone(e3), partlyThere(e3)], [['web/c.tsx'], '', false, false])
+is('a task that only modifies, with no commit naming it', looksDone({ ...e2, trailer: null }), false)
+
+// What a task makes, and what was there before the plan.
+is('the day in a plan name', [planDay('docs/plans/2026-01-02-x.md'), planDay('PLAN.md')], [Date.UTC(2026, 0, 2) / 1000, 0])
+const later = { ...plan.tasks[0], files: { create: [], modify: [], test: ['scripts/a-test.mjs', 'scripts/b-test.mjs'] } }
+is('a test an earlier task lists is not made by a later one', madeBy(later, [plan.tasks[0]]), ['scripts/b-test.mjs'])
+const old = await taskEvidence(root, refs, plan.tasks[0], 'docs/superpowers/plans/2099-01-01-later.md', all)
+is('files older than the plan say nothing', [old.exists, old.before, old.missing, looksDone(old)], [[], ['server/a.ts', 'scripts/a-test.mjs'], [], false])
+const half = { ...plan.tasks[0], files: { create: ['server/a.ts', 'server/never.ts'], modify: [], test: [] } }
+const eh = await taskEvidence(root, refs, half, PLAN_REL, all)
+is('some made and some never: partly there', [eh.exists, eh.missing, looksDone(eh), partlyThere(eh)], [['server/a.ts'], ['server/never.ts'], false, true])
 
 // A file named without its folder, and a task whose files are on the branch only.
 put(worktree, 'web/c.tsx')
 git(worktree, 'add', 'web/c.tsx')
 git(worktree, 'commit', '-q', '-m', 'The view')
 const e3b = await taskEvidence(root, refs, plan.tasks[2], PLAN_REL, all)
-is('task 3, once committed on the branch', [e3b.on, looksDone(e3b, plan.tasks[2])], ['feature-x', true])
+is('task 3, once committed on the branch', [e3b.on, looksDone(e3b)], ['feature-x', true])
+git(worktree, 'mv', 'web/c.tsx', 'web/renamed.tsx')
+git(worktree, 'commit', '-q', '-m', 'Rename the view')
+const e3c = await taskEvidence(root, refs, plan.tasks[2], PLAN_REL, all)
+is('made and since renamed: still made', [e3c.exists, e3c.gone, looksDone(e3c)], [[], ['web/c.tsx'], true])
+const tail = { ...plan.tasks[0], files: { create: ['superpowers/plans/nothing.md', 'a-test.mjs'], modify: [], test: [] } }
+put(root, 'pkg/src/deep/mod.ts')
+git(root, 'add', 'pkg')
+git(root, 'commit', '-q', '-m', 'A package')
+const deep = { ...plan.tasks[0], files: { create: ['src/deep/mod.ts'], modify: [], test: [] } }
+is('a file named by the end of its path', [(await taskEvidence(root, refs, deep, PLAN_REL, [])).exists, (await taskEvidence(root, refs, tail, PLAN_REL, [])).missing], [['src/deep/mod.ts'], ['superpowers/plans/nothing.md']])
+const folder = { ...plan.tasks[0], files: { create: ['pkg/src', 'deep'], modify: [], test: [] } }
+is('a folder a task makes', (await taskEvidence(root, refs, folder, PLAN_REL, [])).exists, ['pkg/src', 'deep'])
 const bare = { ...plan.tasks[0], files: { create: ['a.ts'], modify: [], test: [] } }
 is('a file named without its folder', (await taskEvidence(root, refs, bare, PLAN_REL, [])).exists, ['a.ts'])
 

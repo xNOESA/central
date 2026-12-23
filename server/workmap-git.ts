@@ -32,10 +32,21 @@ export interface Trailer {
   at: string
 }
 
+/** One reason behind a link or a state, in words a person can read. */
+export interface Evidence {
+  kind: 'pin' | 'trailer' | 'named' | 'branch' | 'files' | 'exists' | 'commit'
+  text: string
+}
+
 export interface TaskEvidence {
-  /** Of the files the task creates or tests: those that are there, and those that are not. */
+  /** Of the files the task makes: those that are there, */
   exists: string[]
+  /** those that were made and have since been moved or removed, */
+  gone: string[]
+  /** those that never were, */
   missing: string[]
+  /** and those that were there before the plan was written, which say nothing. */
+  before: string[]
   commits: { hash: string; subject: string; at: string }[]
   trailer: Trailer | null
   /** The branch the files were found on; empty when on none. */
@@ -161,62 +172,147 @@ export async function trailers(root: string): Promise<Trailer[]> {
   return out
 }
 
-// The files of a commit, by its hash. A handful of branches at a time are
-// asked about, so a small cache is enough.
-const trees = new Map<string, Promise<{ list: string[]; set: Set<string> }>>()
+// The files of a commit and when each path in its history was first added,
+// by the commit's hash. A handful of branches at a time are asked about, so
+// a small cache is enough.
+interface Tree {
+  set: Set<string>
+  byName: Map<string, string[]>
+  list: string[]
+}
+interface History {
+  /** Every path ever added, with the time (in seconds) it first was. */
+  added: Map<string, number>
+  byName: Map<string, string[]>
+  list: string[]
+}
+const trees = new Map<string, Promise<Tree>>()
+const histories = new Map<string, Promise<History>>()
 
-async function tree(root: string, ref: string) {
-  const r = await git(root, ['rev-parse', '--verify', '-q', ref + '^{commit}'])
-  const sha = r.code === 0 ? r.stdout.trim() : ''
-  if (!sha) return null
-  let t = trees.get(sha)
-  if (!t) {
-    t = git(root, ['ls-tree', '-r', '--name-only', '-z', sha], 15_000).then((l) => {
-      const list = l.code === 0 ? l.stdout.split('\0').filter(Boolean) : []
-      return { list, set: new Set(list) }
-    })
-    trees.set(sha, t)
-    if (trees.size > 24) trees.delete(trees.keys().next().value!)
+function index(list: string[]) {
+  const byName = new Map<string, string[]>()
+  for (const p of list) {
+    const n = basename(p)
+    const l = byName.get(n)
+    if (l) l.push(p)
+    else byName.set(n, [p])
   }
-  return t
+  return byName
 }
 
-function present(listed: string, t: { list: string[]; set: Set<string> }) {
-  if (t.set.has(listed)) return true
-  // A whole path that isn't there; only a name alone, a folder or a pattern needs the long look.
-  if (listed.includes('/') && !listed.includes('*') && !listed.endsWith('/')) return false
-  return t.list.some((rel) => fileMatches(listed, rel))
+function keep<T>(cache: Map<string, T>, key: string, make: () => T): T {
+  let v = cache.get(key)
+  if (v === undefined) {
+    v = make()
+    cache.set(key, v)
+    if (cache.size > 24) cache.delete(cache.keys().next().value!)
+  }
+  return v
 }
 
-function pathspec(listed: string) {
-  if (listed.includes('*')) return `:(glob)${listed}`
-  if (!listed.includes('/')) return `:(glob)**/${listed}`
-  return `:(literal)${listed}`
+async function commitOf(root: string, ref: string) {
+  const r = await git(root, ['rev-parse', '--verify', '-q', ref + '^{commit}'])
+  return r.code === 0 ? r.stdout.trim() : ''
+}
+
+function tree(root: string, sha: string) {
+  return keep(trees, sha, () =>
+    git(root, ['-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', sha], 15_000).then((l) => {
+      const list = l.code === 0 ? l.stdout.split('\n').filter(Boolean) : []
+      return { list, set: new Set(list), byName: index(list) }
+    }),
+  )
+}
+
+function history(root: string, sha: string) {
+  return keep(histories, sha, () =>
+    // A rename counts as adding the new path, so a file keeps the day it got its name.
+    git(root, ['-c', 'core.quotePath=false', 'log', '--diff-filter=A', '--no-renames', '--name-only', '--format=%x1e%at', sha], 30_000).then((l) => {
+      const added = new Map<string, number>()
+      if (l.code === 0) {
+        // Newest first, so the last time written for a path is the first time it was added.
+        for (const rec of l.stdout.split('\x1e')) {
+          const lines = rec.split('\n')
+          const at = Number(lines[0])
+          if (!at) continue
+          for (let i = 1; i < lines.length; i++) if (lines[i]) added.set(lines[i], at)
+        }
+      }
+      const list = [...added.keys()]
+      return { added, list, byName: index(list) }
+    }),
+  )
+}
+
+/** The paths among these that a plan's way of naming a file picks out. */
+function pick(listed: string, from: { list: string[]; byName: Map<string, string[]>; has(p: string): boolean }): string[] {
+  if (from.has(listed)) return [listed]
+  if (listed.includes('*') || listed.endsWith('/')) return from.list.filter((rel) => fileMatches(listed, rel))
+  // The end of a path, or a name alone.
+  const named = from.byName.get(basename(listed)) || []
+  const files = listed.includes('/') ? named.filter((rel) => rel.endsWith('/' + listed)) : named
+  // A folder named without its closing slash.
+  return files.length ? files : from.list.filter((rel) => rel.startsWith(listed + '/') || rel.includes('/' + listed + '/'))
+}
+
+/** The day a plan was written, from its file name ("2026-01-31-name.md"), in seconds; 0 when it has none. */
+export function planDay(planFile: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})-/.exec(basename(planFile))
+  const t = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN
+  return isFinite(t) ? Math.floor(t / 1000) : 0
+}
+
+/** The files a task makes: those it creates, and the tests no earlier task of the plan lists. */
+export function madeBy(task: PlanTask, earlier: PlanTask[]): string[] {
+  const taken = new Set(earlier.flatMap((t) => [...t.files.create, ...t.files.test]))
+  return [...task.files.create, ...task.files.test.filter((f) => !taken.has(f))]
 }
 
 /**
- * What git shows for a task: which of the files it creates and tests are
- * there (on the first of these branches that has them all, else the one that
- * has the most), the commits that touched them, and the newest commit that
- * names the task. Dates are not compared: a plan file is often written, or
- * rewritten, after the work.
+ * What git shows for a task: which of the files it makes are there (on the
+ * first of these branches that accounts for them all, else the one that
+ * accounts for the most), the commits that touched them, and the newest
+ * commit that names the task.
+ *
+ * A file that was made and later moved or removed still counts as made. A
+ * file first added before the day in the plan's name says nothing: the plan
+ * found it there. Nothing finer than that day is compared, since a plan file
+ * is often written, or rewritten, hours after the work.
  */
-export async function taskEvidence(root: string, refs: string[], task: PlanTask, planFile: string, all: Trailer[]): Promise<TaskEvidence> {
-  const wanted = [...task.files.create, ...task.files.test]
+export async function taskEvidence(root: string, refs: string[], task: PlanTask, planFile: string, all: Trailer[], wanted = madeBy(task, [])): Promise<TaskEvidence> {
   const trailer = all.find((t) => t.plan === basename(planFile) && t.task.toLowerCase() === task.id.toLowerCase()) || null
-  let best: { on: string; exists: string[]; missing: string[] } = { on: '', exists: [], missing: wanted }
+  // A day and a half of slack: the name's day is local, and work can start the evening before.
+  const day = planDay(planFile)
+  const since = day ? day - 36 * 3600 : 0
+  let best = { on: '', exists: [] as string[], gone: [] as string[], missing: wanted, before: [] as string[], paths: [] as string[] }
   if (wanted.length) {
     for (const ref of refs) {
-      const t = await tree(root, ref)
-      if (!t) continue
-      const exists = wanted.filter((f) => present(f, t))
-      if (exists.length > best.exists.length) best = { on: ref, exists, missing: wanted.filter((f) => !exists.includes(f)) }
-      if (exists.length === wanted.length) break
+      const sha = await commitOf(root, ref)
+      if (!sha) continue
+      const [t, h] = await Promise.all([tree(root, sha), history(root, sha)])
+      const now = { list: t.list, byName: t.byName, has: (p: string) => t.set.has(p) }
+      const ever = { list: h.list, byName: h.byName, has: (p: string) => h.added.has(p) }
+      const fresh = (p: string) => (h.added.get(p) ?? Infinity) >= since
+      const found = { on: ref, exists: [] as string[], gone: [] as string[], missing: [] as string[], before: [] as string[], paths: [] as string[] }
+      for (const f of wanted) {
+        const here = pick(f, now)
+        const made = here.filter(fresh)
+        const was = pick(f, ever).filter(fresh)
+        if (made.length) {
+          found.exists.push(f)
+          found.paths.push(...made.slice(0, 4))
+        } else if (was.length) found.gone.push(f)
+        else if (here.length || pick(f, ever).length) found.before.push(f)
+        else found.missing.push(f)
+      }
+      const score = (x: typeof found) => x.exists.length + x.gone.length
+      if (score(found) > score(best) || (!best.on && found.before.length)) best = found
+      if (!found.missing.length && score(found)) break
     }
   }
   let commits: TaskEvidence['commits'] = []
-  if (best.on && best.exists.length) {
-    const r = await git(root, ['log', '-n', '5', '--format=%H%x1f%s%x1f%aI', best.on, '--', ...best.exists.map(pathspec)], 10_000)
+  if (best.on && best.paths.length) {
+    const r = await git(root, ['log', '-n', '5', '--format=%H%x1f%s%x1f%aI', best.on, '--', ...best.paths.slice(0, 40).map((p) => `:(literal)${p}`)], 10_000)
     if (r.code === 0) {
       commits = r.stdout
         .split('\n')
@@ -227,15 +323,21 @@ export async function taskEvidence(root: string, refs: string[], task: PlanTask,
         })
     }
   }
-  return { exists: best.exists, missing: best.missing, commits, trailer, on: best.exists.length ? best.on : '' }
+  const made = best.exists.length + best.gone.length
+  return { exists: best.exists, gone: best.gone, missing: best.missing, before: best.before, commits, trailer, on: made ? best.on : '' }
 }
 
 /**
- * Whether a task's work seems to be in: a commit names it, or it creates
- * files and every file it creates or tests is there. A task that only
- * modifies files gives git nothing to go on without that commit.
+ * Whether a task's work seems to be in: a commit names it, or it makes files
+ * and every one of them was made. A task that only modifies files gives git
+ * nothing to go on without that commit.
  */
-export function looksDone(e: TaskEvidence, task: PlanTask): boolean {
+export function looksDone(e: TaskEvidence): boolean {
   if (e.trailer) return true
-  return task.files.create.length > 0 && e.missing.length === 0 && e.commits.length > 0
+  return e.exists.length + e.gone.length > 0 && e.missing.length === 0
+}
+
+/** Some of what the task makes was made, and some never was. */
+export function partlyThere(e: TaskEvidence): boolean {
+  return !e.trailer && e.exists.length + e.gone.length > 0 && e.missing.length > 0
 }
