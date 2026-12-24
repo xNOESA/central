@@ -52,6 +52,9 @@ is('a file two tasks list decides nothing', where(matchSession({ ...none, named:
 is('an unfinished task before a finished one', where(matchSession({ ...none, named: [named(A)], changed: changed('web/Banner.tsx', 'server/auth.ts') }, [{ ...A, settled: ['2'] }, B, C])), ['example-sign-in', '1', 'confident', 'likely'])
 is('a finished task when nothing else fits', where(matchSession({ ...none, named: [named(A)], changed: changed('web/Banner.tsx') }, [{ ...A, settled: ['1', '2', '3'] }, B, C])), ['example-sign-in', '2', 'confident', 'likely'])
 is('no telling file: the task it last committed', where(matchSession({ ...none, trailers: [trailer(A, '2')], changed: changed('server/shared.ts') }, plans)), ['example-sign-in', '2', 'exact', 'likely'])
+const timed = (rel, at) => [{ rel, at }]
+is('an edit older than its last commit: the commit says more', where(matchSession({ ...none, trailers: [trailer(A, '3')], changed: timed('server/auth.ts', '2026-01-05T09:00:00Z') }, plans)), ['example-sign-in', '3', 'exact', 'likely'])
+is('an edit since its last commit: the edit says more', where(matchSession({ ...none, trailers: [trailer(A, '3')], changed: timed('server/auth.ts', '2026-01-05T11:00:00Z') }, plans)), ['example-sign-in', '1', 'exact', 'likely'])
 is('said so in words', /Last committed Task 2/.test(matchSession({ ...none, trailers: [trailer(A, '2')] }, plans).evidence.at(-1).text), true)
 
 // Which evidence wins.

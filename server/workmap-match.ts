@@ -77,14 +77,17 @@ function filesByPlan(changed: MatchInput['changed'], plans: Candidate[]) {
 function taskOf(plan: Candidate, input: MatchInput): { task: string; evidence: Evidence } | null {
   // The newest changed file that one task alone lists. An unfinished task first: a
   // finished task's file changing again is more often upkeep than a return to it.
+  const t = input.trailers.find((x) => samePlan(plan, x.plan) && plan.tasks.some((k) => k.id.toLowerCase() === x.task.toLowerCase()))
   const unfinished = new Set(open(plan).map((t) => t.id))
   for (const wanted of [(t: PlanTask) => unfinished.has(t.id), () => true]) {
     for (const c of input.changed) {
       const hits = plan.tasks.filter((t) => lists(t, c.rel))
-      if (hits.length === 1 && wanted(hits[0])) return { task: hits[0].id, evidence: { kind: 'files', text: `Changed ${c.rel}, which only Task ${hits[0].id} lists` } }
+      if (hits.length !== 1 || !wanted(hits[0])) continue
+      // An edit from before its last commit that names a task says less than that commit does.
+      if (t && c.at && Date.parse(c.at) < Date.parse(t.at)) break
+      return { task: hits[0].id, evidence: { kind: 'files', text: `Changed ${c.rel}, which only Task ${hits[0].id} lists` } }
     }
   }
-  const t = input.trailers.find((x) => samePlan(plan, x.plan) && plan.tasks.some((k) => k.id.toLowerCase() === x.task.toLowerCase()))
   if (t) {
     const id = plan.tasks.find((k) => k.id.toLowerCase() === t.task.toLowerCase())!.id
     return { task: id, evidence: { kind: 'trailer', text: `Last committed Task ${id}: ${t.subject}` } }
