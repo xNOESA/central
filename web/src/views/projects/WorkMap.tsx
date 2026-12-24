@@ -11,7 +11,7 @@ import { toast, useStore } from '../../lib/store'
 import type { Session, SessionState } from '../../lib/types'
 import '../../styles/workmap.css'
 import { Notes, Overlaps } from './Coord'
-import { InlineMd, openSession, type Evidence, type MapPlan, type MapTask, type TaskState, type WorkMap, type WorkSession } from './shared'
+import { InlineMd, openSession, type Evidence, type MapPlan, type MapRoad, type RoadRow, type TaskState, type WorkMap, type WorkSession } from './shared'
 
 const ORDER: Record<SessionState, number> = { needs_you: 0, working: 1, background: 2, starting: 3, idle: 4, unknown: 5, unmanaged: 6, ended: 7 }
 
@@ -80,7 +80,7 @@ function Why({ evidence, children, label }: { evidence: Evidence[]; children: Re
   )
 }
 
-function Mark({ task }: { task: MapTask }) {
+function Mark({ task }: { task: { state: TaskState; evidence: Evidence[] } }) {
   return (
     <Why evidence={task.state === 'in_progress' ? [] : task.evidence} label={MARK_TITLE[task.state]}>
       <span className={`wm-mark ${task.state}`} title={task.evidence.length ? undefined : MARK_TITLE[task.state]} aria-label={MARK_TITLE[task.state]}>
@@ -145,6 +145,11 @@ function AgentRow({ ws, s, root, onPin }: RowProps) {
           {ws.lastPrompt && (
             <div className="xs wm-prompt truncate" title={ws.lastPrompt}>
               {ws.lastPrompt.replace(/\s+/g, ' ')}
+            </div>
+          )}
+          {ws.commits?.[0] && (
+            <div className="xs muted truncate wm-commit" title={ws.commits.map((c) => `${c.subject} (${ago(c.at)})`).join('\n')}>
+              Last commit: {ws.commits[0].subject} · {ago(ws.commits[0].at)}
             </div>
           )}
         </div>
@@ -308,7 +313,7 @@ function Tasks({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.R
 }
 
 const settled = (p: MapPlan) => p.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').length
-const fileName = (p: MapPlan) => p.file.split('/').pop() || p.file
+const fileName = (p: { file: string }) => p.file.split('/').pop() || p.file
 /** What a plan's parts are called: a spec's are its acceptance criteria. */
 const unitOf = (p?: MapPlan) => (p?.criteria ? 'Criterion' : 'Task')
 
@@ -328,6 +333,90 @@ function PlanPanel({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => Rea
         {plan.status ? ` · ${plan.status}` : ''}
       </div>
       <Tasks plan={plan} rows={rows} />
+    </section>
+  )
+}
+
+const busy = (r: RoadRow) => r.current || r.sessions.length > 0 || r.tasks.some((t) => t.sessions.length > 0)
+
+/** A phase: its weeks, each with its brief's tasks, the specs it builds and the sessions on them. */
+function Roadmap({ road, rows }: { road: MapRoad; rows: (ids: string[]) => React.ReactNode }) {
+  const [open, setOpen] = useState(() => road.rows.some(busy))
+  const [shown, setShown] = useState<Set<string>>(() => new Set(road.rows.filter(busy).map((r) => r.label)))
+  const toggle = (label: string) =>
+    setShown((s) => {
+      const next = new Set(s)
+      if (!next.delete(label)) next.add(label)
+      return next
+    })
+  const unit = road.unit.toLowerCase()
+  return (
+    <section className="panel wm-road" data-road={fileName(road)}>
+      <button type="button" className="wm-others-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={14} className={open ? 'wm-open' : ''} />
+        <span className="panel-title truncate">{road.title}</span>
+        <span className="spacer" />
+        <span className="xs muted num wm-nowrap">
+          {road.rows.filter((r) => r.state === 'done' || r.state === 'looks_done').length} of {plural(road.rows.length, unit)} done or looking done
+        </span>
+      </button>
+      {open &&
+        road.rows.map((r) => {
+          const on = shown.has(r.label)
+          return (
+            <div key={r.label} className={`wm-week ${r.state} ${r.current ? 'current' : ''}`} data-week={r.label}>
+              <button type="button" className="wm-week-head" aria-expanded={on} onClick={() => toggle(r.label)}>
+                <ChevronRight size={13} className={on ? 'wm-open' : ''} />
+                <span className={`wm-mark ${r.state}`} title={MARK_TITLE[r.state]} aria-label={MARK_TITLE[r.state]}>
+                  {(r.state === 'done' || r.state === 'looks_done') && <Check size={10} strokeWidth={3.5} />}
+                </span>
+                <span className="wm-task-id num">
+                  {road.unit} {r.label}
+                </span>
+                <span className="wm-task-title truncate" title={r.work.replace(/[`*]/g, '')}>
+                  <InlineMd text={r.work} />
+                </span>
+                {r.current && <span className="chip accent">now</span>}
+              </button>
+              {on && (
+                <div className="wm-week-body">
+                  {r.doneWhen && (
+                    <div className="xs wm-donewhen">
+                      <span className="muted">Done when </span>
+                      <InlineMd text={r.doneWhen} />
+                    </div>
+                  )}
+                  {r.specs.length > 0 && (
+                    <div className="wm-specs">
+                      {r.specs.map((s) => (
+                        <span key={s.ref} className="chip" title={`${s.title}${s.status ? ` · ${s.status}` : ''}: ${s.settled} of ${s.total} criteria done or looking done`}>
+                          {s.ref}{' '}
+                          <span className="num muted">
+                            {s.settled}/{s.total}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {r.sessions.length > 0 && <div className="wm-task">{rows(r.sessions)}</div>}
+                  {r.tasks.map((t) => (
+                    <div key={t.id} className={`wm-task ${t.state}`} data-task={t.id}>
+                      <div className="wm-task-head">
+                        <Mark task={t} />
+                        <span className="wm-task-id num">Task {t.id}</span>
+                        <span className="wm-task-title truncate" title={t.title.replace(/[`*]/g, '')}>
+                          <InlineMd text={t.title} />
+                        </span>
+                      </div>
+                      {t.sessions.length > 0 && rows(t.sessions)}
+                    </div>
+                  ))}
+                  {!r.tasks.length && !r.specs.length && !r.sessions.length && !r.doneWhen && <div className="xs muted wm-donewhen">Nothing more is written for it.</div>}
+                </div>
+              )}
+            </div>
+          )
+        })}
     </section>
   )
 }
@@ -487,6 +576,9 @@ export function WorkMapView({ root, fallback, onNewSession }: { root: string; fa
         {!map.sessions.length && nobody}
         {map.nudge && active.length > 0 && guessed && <Nudge map={map} onSaved={setMap} />}
       </section>
+      {(map.roadmaps || []).map((r) => (
+        <Roadmap key={r.file} road={r} rows={rows} />
+      ))}
       {active.map((p) => (
         <PlanPanel key={p.file} plan={p} rows={rows} />
       ))}

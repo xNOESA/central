@@ -200,15 +200,16 @@ export function numbersIn(list: string): string[] {
 /**
  * The criteria a text names, as in "ABC-001 criterion 4" or "criteria 2 to 6
  * (ABC-001)". A criterion belongs to the spec named last before it; with
- * none before it, to the one the text before this one named (carry), else
- * to the first one named after it.
+ * none before it (or none within near characters, when that is given), to
+ * the one the text before this one named (carry), else to the first one
+ * named after it.
  */
-export function mentionsIn(text: string, known: (ref: string) => boolean, carry: string | null = null): { ref: string; n: string }[] {
+export function mentionsIn(text: string, known: (ref: string) => boolean, carry: string | null = null, near = Infinity): { ref: string; n: string }[] {
   const refs = [...text.matchAll(ID)].filter((m) => known(m[1])).map((m) => ({ at: m.index, ref: m[1] }))
   const out: { ref: string; n: string }[] = []
   for (const m of text.matchAll(CITED)) {
     let ref: string | null = null
-    for (const r of refs) if (r.at < m.index) ref = r.ref
+    for (const r of refs) if (r.at < m.index && m.index - r.at - r.ref.length <= near) ref = r.ref
     ref ??= carry ?? refs[0]?.ref ?? null
     if (!ref) continue
     for (const n of numbersIn(m[1])) if (!out.some((x) => x.ref === ref && x.n === n)) out.push({ ref, n })

@@ -120,6 +120,19 @@ old. The GitHub CLI is optional and used for pull requests.
   written, not that it passes. `planFolders` in `~/.central-cmd/settings.json`
   lists the folders read (`docs/superpowers/plans` and `specs` unless set).
 
+  Where the project's plan documents lay the work out by week, the Overview
+  starts with that: each phase (a Markdown file with a "Week by week" table of
+  week, work and "done when") with its weeks, and under a week the numbered
+  tasks of its brief (`week-<n>.md` beside the plan, under a "Tasks"
+  heading), the specs the week names with their criteria counts, and the
+  sessions on them. These are read from the default branch. A brief's task
+  *looks done* when the branch it names ("Branch `abc-001-sign-in`") is
+  merged or every criterion it names looks done; a session is on the task
+  whose branch it is on, else under the week that builds its spec. The week
+  marked *now* is the last one with a brief. Each session also shows its last
+  commit. A task that names no branch and no criterion has nothing to go on
+  and reads as not started, so a week of such tasks never reads as done.
+
   Files that more than one session is changing are flagged at the top, and
   Today lists those overlaps across all projects; that, the claims and the
   notes between sessions come from `cs coord overview` (see "Sessions working

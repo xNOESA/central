@@ -17,6 +17,59 @@
   flex: none;
 }
 
+/* ---------- a phase and its weeks ---------- */
+
+.wm-week {
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.wm-week-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 18px 8px 14px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.wm-week-head:hover,
+.wm-week-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-week-head .wm-task-id {
+  min-width: 64px;
+}
+.wm-week.done .wm-week-head .wm-task-title,
+.wm-week.looks_done .wm-week-head .wm-task-title {
+  color: var(--ink-3);
+}
+.wm-week.current .wm-week-head .wm-task-title,
+.wm-week.in_progress .wm-week-head .wm-task-title {
+  font-weight: 600;
+}
+.wm-week-body {
+  padding: 0 0 8px 24px;
+}
+.wm-donewhen {
+  padding: 2px 18px 8px 20px;
+  line-height: 1.5;
+}
+.wm-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 18px 10px 20px;
+}
+.wm-commit {
+  margin-top: 2px;
+}
+
 /* ---------- a plan ---------- */
 
 .wm-plan-title {

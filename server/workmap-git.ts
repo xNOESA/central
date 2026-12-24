@@ -152,6 +152,19 @@ export async function aheadOf(checkout: Checkout, base: string): Promise<Set<str
   return new Set(r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [])
 }
 
+/** The newest of these commits on a checkout, merges aside: what was last finished there. */
+export async function lastCommits(checkout: Checkout, of: Set<string>, n = 3): Promise<{ hash: string; subject: string; at: string }[]> {
+  if (!checkout.head || !of.size) return []
+  const r = await git(checkout.path, ['log', '-n', '60', '--no-merges', '--format=%H%x1f%s%x1f%aI', 'HEAD'])
+  if (r.code !== 0) return []
+  return r.stdout
+    .split('\n')
+    .map((l) => l.split('\x1f'))
+    .filter(([hash, , at]) => of.has(hash) && at)
+    .slice(0, n)
+    .map(([hash, subject, at]) => ({ hash, subject, at }))
+}
+
 /** The commits a checkout has made since a time (at most 500): for a session that commits straight to the default branch. */
 export async function commitsSince(checkout: Checkout, iso: string): Promise<Set<string>> {
   if (!checkout.head || !iso || !isFinite(Date.parse(iso))) return new Set()

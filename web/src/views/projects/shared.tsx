@@ -146,6 +146,8 @@ export interface WorkSession {
   lastChange: { rel: string; at: string | null } | null
   lastPrompt: string
   claims: { pattern: string; note: string }[]
+  /** Its newest commits on its branch; absent from a server not yet restarted. */
+  commits?: { hash: string; subject: string; at: string }[]
   subagents: { description: string; detail: string }[]
 }
 export interface UnplannedGroup {
@@ -155,7 +157,33 @@ export interface UnplannedGroup {
   label: string
   sessions: string[]
 }
+export interface RoadTask {
+  id: string
+  title: string
+  state: TaskState
+  evidence: Evidence[]
+  sessions: string[]
+}
+export interface RoadRow {
+  label: string
+  work: string
+  doneWhen: string
+  state: TaskState
+  current: boolean
+  brief: string | null
+  tasks: RoadTask[]
+  specs: { ref: string; file: string; title: string; status?: string; settled: number; total: number }[]
+  sessions: string[]
+}
+/** A phase: one plan document's weeks. */
+export interface MapRoad {
+  file: string
+  title: string
+  unit: string
+  rows: RoadRow[]
+}
 export interface WorkMap {
+  roadmaps?: MapRoad[]
   root: string
   plans: MapPlan[]
   sessions: WorkSession[]

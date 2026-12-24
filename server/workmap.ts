@@ -14,6 +14,7 @@ import {
   changedIn,
   checkouts,
   commitsSince,
+  lastCommits,
   defaultBranch,
   looksDone,
   madeBy,
@@ -24,6 +25,8 @@ import {
 import { type Candidate, type Link, type UnplannedGroup, groupUnplanned, matchSession } from './workmap-match.ts'
 import { type PlanCopy, type PlanTask, findPlans } from './workmap-plans.ts'
 import { sessionFacts } from './workmap-sessions.ts'
+import { type RoadDoc, type Roads, readRoadmaps } from './workmap-roadmap.ts'
+import { mentionsIn } from './workmap-plans.ts'
 import { type Trace, key, readTrace } from './workmap-trace.ts'
 
 /**
@@ -71,6 +74,8 @@ export interface WorkSession {
   lastChange: { rel: string; at: string | null } | null
   lastPrompt: string
   claims: { pattern: string; note: string }[]
+  /** Its newest commits on its branch: what it last finished. */
+  commits: { hash: string; subject: string; at: string }[]
   subagents: { description: string; detail: string }[]
 }
 
@@ -102,8 +107,43 @@ export interface MapOptions {
   now?: number
 }
 
+/** A task of a week's brief. */
+export interface RoadTask {
+  id: string
+  title: string
+  state: TaskState
+  evidence: Evidence[]
+  sessions: string[]
+}
+
+/** A week (or sprint, or milestone) of a roadmap. */
+export interface RoadRow {
+  label: string
+  work: string
+  doneWhen: string
+  state: TaskState
+  /** The week the work has reached. */
+  current: boolean
+  brief: string | null
+  tasks: RoadTask[]
+  /** The specs it names, with how many of their criteria are done or look done. */
+  specs: { ref: string; file: string; title: string; status?: string; settled: number; total: number }[]
+  /** Sessions on one of its specs and on none of its tasks. */
+  sessions: string[]
+}
+
+/** A phase: one plan document's weeks. */
+export interface MapRoad {
+  file: string
+  title: string
+  unit: string
+  rows: RoadRow[]
+}
+
 export interface WorkMap {
   root: string
+  /** The phases and their weeks, when the project's plan documents lay them out. */
+  roadmaps: MapRoad[]
   plans: MapPlan[]
   sessions: WorkSession[]
   /** The sessions that follow no plan, by ticket or branch. */
@@ -301,6 +341,7 @@ async function linkSession(p: Placed, alone: boolean, own: boolean, repo: Repo, 
   }
   let mine: Trailer[] = []
   let said: Trace['said'] = []
+  let done: WorkSession['commits'] = []
   if (co && p.current && alone) {
     const onBase = !!repo.base && (co.branch === repo.base || 'origin/' + co.branch === repo.base)
     const [git, commits]: [Changed[], Set<string>] = await Promise.all([changedIn(co, repo.base), onBase ? commitsSince(co, s.startedAt || '') : aheadOf(co, repo.base)])
@@ -308,6 +349,7 @@ async function linkSession(p: Placed, alone: boolean, own: boolean, repo: Repo, 
     loose = git.find((c) => c.how === 'uncommitted')?.rel ?? null
     mine = repo.all.filter((t) => commits.has(t.hash))
     said = (repo.trace?.said || []).filter((t) => commits.has(t.hash))
+    done = await lastCommits(co, commits)
   }
   // Each plan as the session sees it: the copy in its own checkout, when it has one.
   const candidates: Candidate[] = plans.map((mp) => {
@@ -329,8 +371,91 @@ async function linkSession(p: Placed, alone: boolean, own: boolean, repo: Repo, 
     lastChange: changed[0]?.at && now - Date.parse(changed[0].at) < RECENT_MS ? changed[0] : loose ? { rel: loose, at: null } : null,
     lastPrompt: (s.lastPrompt?.text || opts.lastPrompt?.(s.transcriptPath) || '').slice(0, 600),
     claims: opts.claims?.[s.id] || [],
+    commits: done,
     subagents: s.background.filter((b) => b.type === 'subagent').map((b) => ({ description: b.description, detail: b.detail })),
   }
+}
+
+const isSettled = (s: TaskState) => s === 'done' || s === 'looks_done'
+
+/** All done, some done, or nothing yet. */
+function rollUp(states: TaskState[]): TaskState {
+  if (!states.length) return 'untouched'
+  if (states.every(isSettled)) return 'looks_done'
+  if (states.includes('in_progress')) return 'in_progress'
+  return states.some((s) => s !== 'untouched') ? 'partly' : 'untouched'
+}
+
+/**
+ * The roadmap with states. A brief's task looks done when the branch it
+ * names is merged, or when every criterion it names looks done; a session is
+ * on the task whose branch it is on. A week without a brief goes by the
+ * criteria of the specs it names.
+ */
+function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], sessions: WorkSession[], own: (id: string) => boolean): MapRoad[] {
+  const byRef = new Map(plans.filter((p) => p.ref).map((p) => [p.ref!, p]))
+  const placed = new Set<string>()
+  const out = docs.map((doc): MapRoad => ({ file: doc.file, title: doc.title, unit: doc.unit, rows: [] }))
+  // Newest week first, so a session whose branch two briefs name is on the later one.
+  for (let d = docs.length - 1; d >= 0; d--) {
+    for (let r = docs[d].rows.length - 1; r >= 0; r--) {
+      const row = docs[d].rows[r]
+      const tasks = row.tasks.map((t): RoadTask => {
+        const evidence: Evidence[] = []
+        let state: TaskState = 'untouched'
+        const merged = t.branches.filter((b) => roads.merged(b))
+        // A task is about the spec its title names; another spec's criterion counts only where its id is right beside it.
+        const about = t.ids.find((x) => byRef.has(x) && t.title.includes(x)) ?? t.ids.find((x) => byRef.has(x)) ?? null
+        const cited = (about ? mentionsIn(t.text, (x) => byRef.has(x), about, 4) : [])
+          .map((m) => ({ ...m, task: byRef.get(m.ref)!.tasks.find((k) => k.id === m.n) }))
+          .filter((m) => m.task)
+        if (t.branches.length && merged.length === t.branches.length) {
+          state = 'looks_done'
+          evidence.push({ kind: 'commit', text: `Its branch is merged into ${repo.base}: ${merged.join(', ')}` })
+        } else {
+          for (const b of t.branches) {
+            if (merged.includes(b) || !roads.exists(b)) continue
+            state = 'partly'
+            evidence.push({ kind: 'branch', text: `Branch ${b} exists and is not merged` })
+          }
+        }
+        if (cited.length) {
+          const ok = cited.filter((m) => isSettled(m.task!.state))
+          evidence.push({ kind: 'exists', text: `${ok.length} of the ${cited.length} criteria it names look done (${cited.slice(0, 6).map((m) => `${m.ref} ${m.n}`).join(', ')}${cited.length > 6 ? '…' : ''})` })
+          if (state !== 'looks_done') state = ok.length === cited.length ? 'looks_done' : ok.length || cited.some((m) => m.task!.state !== 'untouched') ? 'partly' : state
+        }
+        // In a checkout several sessions share, the branch is not each one's own.
+        const on = sessions.filter((s) => !placed.has(s.id) && !!s.branch && own(s.id) && t.branches.includes(s.branch))
+        for (const s of on) placed.add(s.id)
+        if (on.some((s) => s.live) && state !== 'looks_done') state = 'in_progress'
+        return { id: t.id, title: t.title, state, evidence, sessions: on.map((s) => s.id) }
+      })
+      const specs = row.ids
+        .filter((id) => byRef.has(id))
+        .map((id) => {
+          const p = byRef.get(id)!
+          return { ref: id, file: p.file, title: p.title, status: p.status, settled: p.tasks.filter((t) => isSettled(t.state)).length, total: p.tasks.length }
+        })
+      const criteria = row.ids.flatMap((id) => byRef.get(id)?.tasks.map((t) => (t.state === 'in_progress' ? 'partly' : t.state)) || [])
+      out[d].rows[r] = { label: row.label, work: row.work, doneWhen: row.doneWhen, state: tasks.length ? rollUp(tasks.map((t) => t.state)) : rollUp(criteria), current: false, brief: row.brief, tasks, specs, sessions: [] }
+    }
+  }
+  // Where the work has reached: the last week with a brief, else the first not yet done.
+  const all = out.flatMap((d) => d.rows)
+  const current = all.findLast((r) => r.brief) || all.find((r) => !isSettled(r.state))
+  if (current) current.current = true
+  // A session on a spec, and on no brief's task: under the current week if it builds that spec, else the latest week before it that does.
+  const upTo = current ? all.indexOf(current) : all.length - 1
+  for (const s of sessions) {
+    const ref = s.link && plans.find((p) => p.file === s.link!.plan)?.ref
+    if (!ref || placed.has(s.id)) continue
+    const names = (r: RoadRow) => r.specs.some((x) => x.ref === ref)
+    const row = (current && names(current) ? current : all.slice(0, upTo + 1).findLast(names)) || all.find(names)
+    if (!row) continue
+    row.sessions.push(s.id)
+    if (s.live && !isSettled(row.state)) row.state = 'in_progress'
+  }
+  return out
 }
 
 /**
@@ -400,5 +525,7 @@ export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise
       nudge = true
     }
   }
-  return { root, plans, sessions, unplanned, nudge, pending, computedAt: now }
+  const roads = repo.cos.length ? await readRoadmaps(root, repo.base) : null
+  const roadmaps = roads ? mapRoads(roads.docs, roads, repo, plans, sessions, (id) => own.get(id) !== false) : []
+  return { root, roadmaps, plans, sessions, unplanned, nudge, pending, computedAt: now }
 }

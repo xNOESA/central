@@ -81,6 +81,24 @@ function who(id, pad) {
 }
 
 console.log(`${root}\n`)
+for (const road of map.roadmaps || []) {
+  const settled = road.rows.filter((r) => r.state === 'done' || r.state === 'looks_done').length
+  console.log(`▸ ${road.title}  (${road.file}; ${settled} of ${road.rows.length} done or looking done)`)
+  for (const r of road.rows) {
+    const open = r.current || r.sessions.length || r.tasks.some((t) => t.sessions.length)
+    if (quiet && !open) continue
+    console.log(`  ${MARK[r.state]} ${road.unit} ${r.label}${r.current ? '  ← now' : ''}: ${cut(r.work, 110)}`)
+    if (!open) continue
+    if (r.specs.length) console.log(`                  specs: ${r.specs.map((s) => `${s.ref} ${s.settled}/${s.total}`).join(', ')}`)
+    for (const id of r.sessions) who(id, '                  ')
+    for (const t of r.tasks) {
+      console.log(`      ${MARK[t.state]} Task ${t.id}: ${cut(t.title, 100)}`)
+      if (!quiet) for (const e of t.evidence) console.log(`                      · ${cut(e.text, 140)}`)
+      for (const id of t.sessions) who(id, '                    ')
+    }
+  }
+  console.log('')
+}
 if (!map.plans.length) console.log('No plan files.\n')
 for (const p of map.plans) {
   if (quiet && !p.active) continue
