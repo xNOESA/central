@@ -58,7 +58,7 @@ let active = 0
 const queue: (() => void)[] = []
 
 /** A few git processes at a time; never throws. */
-async function git(cwd: string, args: string[], timeout = 6000) {
+export async function git(cwd: string, args: string[], timeout = 6000) {
   if (active >= 4) await new Promise<void>((r) => queue.push(r))
   active++
   try {
@@ -217,7 +217,7 @@ function keep<T>(cache: Map<string, T>, key: string, make: () => T): T {
   return v
 }
 
-async function commitOf(root: string, ref: string) {
+export async function commitOf(root: string, ref: string) {
   const r = await git(root, ['rev-parse', '--verify', '-q', ref + '^{commit}'])
   return r.code === 0 ? r.stdout.trim() : ''
 }

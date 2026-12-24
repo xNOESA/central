@@ -205,7 +205,9 @@ function PinDialog({ ws, name, map, onClose, onSaved }: { ws: WorkSession; name:
   const [plan, setPlan] = useState(ws.link?.plan || '')
   const [task, setTask] = useState(ws.link?.task || '')
   const [busy, setBusy] = useState(false)
-  const tasks = map.plans.find((p) => p.file === plan)?.tasks || []
+  const chosen = map.plans.find((p) => p.file === plan)
+  const tasks = chosen?.tasks || []
+  const unit = unitOf(chosen)
   const run = async (fn: () => Promise<WorkMap>) => {
     setBusy(true)
     try {
@@ -260,12 +262,12 @@ function PinDialog({ ws, name, map, onClose, onSaved }: { ws: WorkSession; name:
         </select>
       </Field>
       {plan && (
-        <Field label="Task">
+        <Field label={unit}>
           <select className="input" value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task">
             <option value="">Not known</option>
             {tasks.map((t) => (
               <option key={t.id} value={t.id}>
-                Task {t.id}: {t.title}
+                {unit} {t.id}: {t.title}
               </option>
             ))}
           </select>
@@ -282,7 +284,7 @@ function Tasks({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.R
         <div className="wm-task">
           <div className="wm-task-head">
             <span className="wm-mark none" />
-            <span className="muted">On this plan; which task is not known</span>
+            <span className="muted">{plan.criteria ? 'On this spec; which criterion is not known' : 'On this plan; which task is not known'}</span>
           </div>
           {rows(plan.sessions)}
         </div>
@@ -291,7 +293,7 @@ function Tasks({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.R
         <div key={t.id + t.line} className={`wm-task ${t.state}`} data-task={t.id}>
           <div className="wm-task-head">
             <Mark task={t} />
-            <span className="wm-task-id num">{/^L\d+$/.test(t.id) ? 'Task' : `Task ${t.id}`}</span>
+            <span className="wm-task-id num">{/^L\d+$/.test(t.id) ? 'Task' : `${unitOf(plan)} ${t.id}`}</span>
             <span className="wm-task-title truncate" title={t.title}>
               <InlineMd text={t.title} />
             </span>
@@ -307,6 +309,8 @@ function Tasks({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.R
 
 const settled = (p: MapPlan) => p.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').length
 const fileName = (p: MapPlan) => p.file.split('/').pop() || p.file
+/** What a plan's parts are called: a spec's are its acceptance criteria. */
+const unitOf = (p?: MapPlan) => (p?.criteria ? 'Criterion' : 'Task')
 
 function PlanPanel({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.ReactNode }) {
   return (
@@ -316,11 +320,12 @@ function PlanPanel({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => Rea
           <span className="truncate">{plan.title}</span>
         </h3>
         <span className="xs muted num wm-nowrap">
-          {settled(plan)} of {plural(plan.tasks.length, 'task')} done or looking done
+          {settled(plan)} of {plan.criteria ? `${plan.tasks.length} criteria` : plural(plan.tasks.length, 'task')} done or looking done
         </span>
       </header>
       <div className="xs muted mono truncate wm-plan-file" title={plan.where.length > 1 ? `In ${plan.where.length} checkouts` : plan.file}>
         {fileName(plan)}
+        {plan.status ? ` · ${plan.status}` : ''}
       </div>
       <Tasks plan={plan} rows={rows} />
     </section>
@@ -346,6 +351,7 @@ function OtherPlans({ plans, rows }: { plans: MapPlan[]; rows: (ids: string[]) =
             <button type="button" className="wm-other-head" aria-expanded={shown === p.file} onClick={() => setShown(shown === p.file ? null : p.file)}>
               <ChevronRight size={13} className={shown === p.file ? 'wm-open' : ''} />
               <span className="truncate grow">{p.title}</span>
+              {p.status && <span className="xs muted truncate wm-status">{p.status}</span>}
               <span className="xs muted num wm-nowrap">
                 {settled(p)} of {p.tasks.length}
               </span>

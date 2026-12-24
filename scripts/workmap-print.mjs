@@ -85,10 +85,10 @@ if (!map.plans.length) console.log('No plan files.\n')
 for (const p of map.plans) {
   if (quiet && !p.active) continue
   const done = p.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').length
-  console.log(`${p.active ? '●' : '○'} ${p.title}  (${p.file.split('/').pop()}; ${done} of ${p.tasks.length} done or looking done${p.where.length > 1 ? `; in ${p.where.length} checkouts` : ''})`)
+  console.log(`${p.active ? '●' : '○'} ${p.title}  (${p.file.split('/').pop()}${p.status ? `; ${p.status}` : ''}; ${done} of ${p.tasks.length} done or looking done${p.where.length > 1 ? `; in ${p.where.length} checkouts` : ''})`)
   for (const id of p.sessions) who(id, '    ')
   for (const t of p.tasks) {
-    console.log(`    ${MARK[t.state]} Task ${t.id}: ${t.title}`)
+    console.log(`    ${MARK[t.state]} ${p.criteria ? 'Criterion' : 'Task'} ${t.id}: ${t.title}`)
     if (!quiet) for (const e of t.evidence) console.log(`                    · ${cut(e.text, 140)}`)
     for (const id of t.sessions) who(id, '                  ')
   }

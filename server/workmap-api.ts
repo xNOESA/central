@@ -3,6 +3,7 @@
 // transcript is still being read it says so and is rebuilt sooner.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { settings } from './settings.ts'
 import type { Express } from 'express'
 import { DATA_DIR } from './config.ts'
 import { overview } from './coord.ts'
@@ -31,6 +32,7 @@ async function build(root: string): Promise<WorkMap> {
   }
   return buildWorkMap(root, {
     planFile: projectPlanFile(root),
+    planFolders: settings().planFolders,
     sessions,
     pins: readPins(root),
     claims,

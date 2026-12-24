@@ -107,6 +107,19 @@ old. The GitHub CLI is optional and used for pull requests.
   turn has ended. `node scripts/workmap-print.mjs <project folder>` prints the
   same map as text.
 
+  A spec is a plan too. A `.md` file in `specs/` with a numbered "Acceptance
+  criteria" section is read as one, each criterion a task, under the id in
+  its title (`ABC-001 Sign-in`) and with what its `Status:` line says. This
+  is requirements traceability read from what is already written: a criterion
+  *looks done* when a test on the default branch names it ("ABC-001 criterion
+  4" in a comment), is *partly there* when only code, a commit message or a
+  test on a session's branch does, and is *done* when written as a ticked
+  task-list item. A session is on a spec when its branch (`abc-001-sign-in`),
+  its commits or its newest claim name the id, and on the criterion its claim
+  or its last commit names. That a test names a criterion says one was
+  written, not that it passes. `planFolders` in `~/.central-cmd/settings.json`
+  lists the folders read (`docs/superpowers/plans` and `specs` unless set).
+
   Files that more than one session is changing are flagged at the top, and
   Today lists those overlaps across all projects; that, the claims and the
   notes between sessions come from `cs coord overview` (see "Sessions working

@@ -4,7 +4,7 @@
 // scripts/workmap-match-test.mjs checks it.
 import { basename } from 'node:path'
 import type { Evidence, Trailer } from './workmap-git.ts'
-import { type PlanDoc, type PlanTask, fileMatches, taskFiles } from './workmap-plans.ts'
+import { type PlanDoc, type PlanTask, fileMatches, idsIn, mentionsIn, taskFiles } from './workmap-plans.ts'
 
 /** exact: a person or a commit said so. confident: the session named the plan. likely: a guess from names and files. */
 export type Confidence = 'exact' | 'confident' | 'likely'
@@ -27,6 +27,12 @@ export interface MatchInput {
   /** Commits on the session's branch, not yet on the default branch, that name a task; newest first. */
   trailers: Trailer[]
   pin?: { plan: string | null; task: string | null }
+  /** What the session has said it is on (its claims' notes); newest first. */
+  notes?: string[]
+  /** Commits on the session's branch that name a spec's criterion; newest first. */
+  said?: { ref: string; n: string; subject: string }[]
+  /** False when the branch is that of a checkout the session shares and has not edited in: it may be another's. */
+  ownBranch?: boolean
 }
 
 /** A plan, with the ids of its tasks that are done or look done: their files changing again is upkeep, not the plan's work. */
@@ -75,6 +81,17 @@ function filesByPlan(changed: MatchInput['changed'], plans: Candidate[]) {
 
 /** The task of a plan a session is on, from the files it changed and the commits that name tasks. */
 function taskOf(plan: Candidate, input: MatchInput): { task: string; evidence: Evidence } | null {
+  if (plan.criteria) {
+    const ref = plan.ref
+    if (!ref) return null
+    const has = (n: string) => plan.tasks.some((t) => t.id === n)
+    // What it says it is on now, then what it last committed.
+    const note = (input.notes || []).find((n) => idsIn(n).includes(ref))
+    const named = note ? mentionsIn(note, (x) => x === ref, ref).map((m) => m.n).filter(has) : []
+    if (named.length) return { task: named[0], evidence: { kind: 'named', text: `Its claim names ${named.length > 1 ? 'criteria' : 'criterion'} ${named.join(', ')}` } }
+    const last = (input.said || []).find((x) => x.ref === ref && has(x.n))
+    return last ? { task: last.n, evidence: { kind: 'trailer', text: `Last committed criterion ${last.n}: ${last.subject}` } } : null
+  }
   // The newest changed file that one task alone lists. An unfinished task first: a
   // finished task's file changing again is more often upkeep than a return to it.
   const t = input.trailers.find((x) => samePlan(plan, x.plan) && plan.tasks.some((k) => k.id.toLowerCase() === x.task.toLowerCase()))
@@ -115,7 +132,20 @@ export function matchSession(input: MatchInput, plans: Candidate[]): Link | null
     reasons.push({ plan, confidence: 'confident', evidence: { kind: 'named', text: `Named the plan file ${n.count === 1 ? 'once' : plural(n.count, 'time')} in its tool calls` } })
     break
   }
-  const byName = plans.filter((p) => slugMatches(input.branch, p.slug))
+  // A spec, by the id its commits, its branch and its claims name.
+  const byRef = (ref: string) => plans.find((p) => p.ref === ref)
+  if (input.ownBranch !== false) {
+    for (const m of input.branch.matchAll(/(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![A-Za-z0-9])/g)) {
+      const plan = byRef(m[1].toUpperCase())
+      if (!plan) continue
+      reasons.push({ plan, confidence: 'confident', evidence: { kind: 'branch', text: `Branch ${input.branch} names ${plan.ref}` } })
+      break
+    }
+  }
+  const committed = (input.said || []).find((x) => byRef(x.ref))
+  if (committed) reasons.push({ plan: byRef(committed.ref)!, confidence: 'confident', evidence: { kind: 'trailer', text: `Its branch has a commit that names ${committed.ref} criterion ${committed.n}: ${committed.subject}` } })
+  // A spec's file name is its id: words say nothing of it.
+  const byName = plans.filter((p) => !p.criteria && slugMatches(input.branch, p.slug))
   if (byName.length === 1) reasons.push({ plan: byName[0], confidence: 'likely', evidence: { kind: 'branch', text: `Branch ${input.branch} is named like the plan` } })
 
   const mine = filesByPlan(input.changed, plans)
@@ -127,6 +157,12 @@ export function matchSession(input: MatchInput, plans: Candidate[]): Link | null
       const shown = files.slice(0, 3).map((f) => basename(f)).join(', ')
       reasons.push({ plan, confidence: 'likely', evidence: { kind: 'files', text: `Changed ${plural(files.length, 'file')} only this plan lists: ${shown}${files.length > 3 ? '…' : ''}` } })
     }
+  }
+  for (const n of input.notes || []) {
+    const plan = idsIn(n).map(byRef).find(Boolean)
+    if (!plan) continue
+    reasons.push({ plan, confidence: 'likely', evidence: { kind: 'named', text: `Its newest claim that names a spec names ${plan.ref}` } })
+    break
   }
   if (!reasons.length) return null
 

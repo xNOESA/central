@@ -2,6 +2,8 @@
 // headings ("### Task 1: Title"); each task may list the files it creates,
 // modifies and tests, and has checkbox steps. The same plan can sit in more
 // than one checkout of a repository (the main one and its worktrees).
+// A spec is a plan too: a file with a numbered "Acceptance criteria" section,
+// each criterion a task, named by the id in its title ("ABC-001 Sign-in").
 // scripts/workmap-plans-test.mjs checks it.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative } from 'node:path'
@@ -26,6 +28,12 @@ export interface PlanDoc {
   slug: string
   title: string
   tasks: PlanTask[]
+  /** A spec: its tasks are its acceptance criteria. */
+  criteria?: boolean
+  /** The id tests, commits and branches name it by, such as ABC-001. */
+  ref?: string
+  /** What its "Status:" line says. */
+  status?: string
 }
 
 export interface PlanCopy {
@@ -36,6 +44,8 @@ export interface PlanCopy {
 }
 
 export const PLANS_DIR = join('docs', 'superpowers', 'plans')
+/** Where plans are looked for in a checkout, unless Central's settings say otherwise. */
+export const PLAN_FOLDERS = [PLANS_DIR, 'specs']
 
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const TASK = /^Task\b\s*([A-Za-z]{0,2}\d+[A-Za-z]?)?\s*[:.—–-]?\s*(.*)$/i
@@ -165,10 +175,124 @@ export function parsePlanDoc(file: string, text: string): PlanDoc | null {
   return { file, slug: planSlug(file), title: title || planSlug(file), tasks }
 }
 
+const CRITERIA = /^acceptance criteria\b/i
+const CRITERION = /^ ?(\d+)[.)]\s+(?:\[([ xX])\]\s+)?(.*)$/
+const ID = /(?<![A-Za-z0-9])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])/g
+const CITED = /criteri(?:on|a)\s+(\d+(?:\s*(?:,\s*(?:and\s+)?|and\s+|to\s+|through\s+|[-–]\s*)\d+)*)/gi
+
+/** Every id such as ABC-12 in a text, in order. */
+export function idsIn(text: string): string[] {
+  return [...text.matchAll(ID)].map((m) => m[1])
+}
+
+/** "3, 4 and 8 to 10" as 3, 4, 8, 9, 10. */
+export function numbersIn(list: string): string[] {
+  const out: string[] = []
+  for (const m of list.matchAll(/(\d+)(?:\s*(?:to|through|[-–])\s*(\d+))?/g)) {
+    const a = Number(m[1])
+    let b = m[2] ? Number(m[2]) : a
+    if (b < a || b - a > 60) b = a
+    for (let i = a; i <= b; i++) if (!out.includes(String(i))) out.push(String(i))
+  }
+  return out
+}
+
+/**
+ * The criteria a text names, as in "ABC-001 criterion 4" or "criteria 2 to 6
+ * (ABC-001)". A criterion belongs to the spec named last before it; with
+ * none before it, to the one the text before this one named (carry), else
+ * to the first one named after it.
+ */
+export function mentionsIn(text: string, known: (ref: string) => boolean, carry: string | null = null): { ref: string; n: string }[] {
+  const refs = [...text.matchAll(ID)].filter((m) => known(m[1])).map((m) => ({ at: m.index, ref: m[1] }))
+  const out: { ref: string; n: string }[] = []
+  for (const m of text.matchAll(CITED)) {
+    let ref: string | null = null
+    for (const r of refs) if (r.at < m.index) ref = r.ref
+    ref ??= carry ?? refs[0]?.ref ?? null
+    if (!ref) continue
+    for (const n of numbersIn(m[1])) if (!out.some((x) => x.ref === ref && x.n === n)) out.push({ ref, n })
+  }
+  return out
+}
+
+function criterionTitle(s: string) {
+  const bold = /^\*\*(.+?)\*\*/.exec(s)
+  if (bold) return bold[1].replace(/[.:]$/, '')
+  const plain = s.replace(/[*_`]/g, '')
+  const end = plain.search(/[.;:](\s|$)/)
+  const first = end > 0 ? plain.slice(0, end) : plain
+  return first.length > 90 ? first.slice(0, 89).trimEnd() + '…' : first
+}
+
+/**
+ * A spec's acceptance criteria as tasks, or null when the file has no
+ * numbered "Acceptance criteria" section. A criterion written as a task
+ * list item ("3. [x] …"), or with task list items beneath it, is ticked as
+ * a plan's steps are.
+ */
+export function parseSpecDoc(file: string, text: string): PlanDoc | null {
+  const tasks: PlanTask[] = []
+  let title = ''
+  let status = ''
+  let headings = 0
+  let fence = false
+  let level = 0 // of the criteria heading, while inside its section
+  let task: PlanTask | null = null
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].replace(/\r$/, '')
+    if (/^\s*(```|~~~)/.test(raw)) fence = !fence
+    const h = fence ? null : HEADING.exec(raw)
+    if (h) {
+      headings++
+      const depth = h[1].length
+      if (depth === 1 && !title) title = h[2]
+      if (level && depth <= level) {
+        level = 0
+        task = null
+      }
+      if (!level && !tasks.length && CRITERIA.test(h[2])) level = depth
+      continue
+    }
+    if (!status && headings <= 1) status = (/\bStatus:\s*([^·|(\n]+)/i.exec(raw)?.[1] || '').replace(/[*_`]/g, '').trim().slice(0, 40)
+    if (!level) continue
+    const c = fence ? null : CRITERION.exec(raw)
+    if (c && !tasks.some((t) => t.id === c[1])) {
+      task = { id: c[1], n: Number(c[1]), title: criterionTitle(c[3]), line: i + 1, files: { create: [], modify: [], test: [] }, area: [], steps: { total: 0, checked: 0 } }
+      if (c[2] !== undefined) {
+        task.steps.total++
+        if (c[2] !== ' ') task.steps.checked++
+      }
+      tasks.push(task)
+      continue
+    }
+    const box = task && CHECKBOX.exec(raw)
+    if (task && box) {
+      task.steps.total++
+      if (box[1] !== ' ') task.steps.checked++
+    }
+  }
+  if (!tasks.length) return null
+  const stem = basename(file).replace(/\.md$/i, '')
+  const ref = /^([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9])/.exec(title)?.[1] || (/^[A-Z][A-Z0-9]*-\d+$/.test(stem) ? stem : undefined)
+  return { file, slug: planSlug(file), title: title || stem, tasks, criteria: true, ref, status: status || undefined }
+}
+
+// Specs are long and there can be one copy of each in every worktree: read a file again only when it has changed.
+const read = new Map<string, { mtime: number; size: number; doc: PlanDoc | null }>()
+
 function readCopy(worktree: string, abs: string, file: string): PlanCopy | null {
   try {
-    const doc = parsePlanDoc(file, readFileSync(abs, 'utf8'))
-    return doc ? { worktree, abs, mtime: statSync(abs).mtimeMs, doc } : null
+    const st = statSync(abs)
+    let hit = read.get(abs)
+    if (!hit || hit.mtime !== st.mtimeMs || hit.size !== st.size) {
+      const text = readFileSync(abs, 'utf8')
+      hit = { mtime: st.mtimeMs, size: st.size, doc: parsePlanDoc(file, text) || parseSpecDoc(file, text) }
+      if (read.size > 5000) read.clear()
+      read.set(abs, hit)
+    }
+    return hit.doc ? { worktree, abs, mtime: st.mtimeMs, doc: hit.doc } : null
   } catch {
     return null
   }
@@ -177,9 +301,10 @@ function readCopy(worktree: string, abs: string, file: string): PlanCopy | null 
 /**
  * Every plan in these checkouts, by its path relative to the checkout. The
  * same path in two checkouts is one plan with two copies, newest first.
- * planFile is the project's configured plan file, when it has one.
+ * planFile is the project's configured plan file, when it has one; folders
+ * are the folders, relative to a checkout, whose .md files are read.
  */
-export function findPlans(checkouts: string[], planFile?: string): Map<string, PlanCopy[]> {
+export function findPlans(checkouts: string[], planFile?: string, folders: string[] = PLAN_FOLDERS): Map<string, PlanCopy[]> {
   const out = new Map<string, PlanCopy[]>()
   const add = (c: PlanCopy | null) => {
     if (!c) return
@@ -188,11 +313,14 @@ export function findPlans(checkouts: string[], planFile?: string): Map<string, P
     out.set(c.doc.file, list)
   }
   for (const dir of checkouts) {
-    let names: string[] = []
-    try {
-      names = readdirSync(join(dir, PLANS_DIR)).filter((f) => f.endsWith('.md'))
-    } catch {}
-    for (const n of names.sort()) add(readCopy(dir, join(dir, PLANS_DIR, n), join(PLANS_DIR, n)))
+    for (const folder of folders) {
+      if (!folder || isAbsolute(folder) || folder.split(/[\\/]/).includes('..')) continue
+      let names: string[] = []
+      try {
+        names = readdirSync(join(dir, folder)).filter((f) => f.endsWith('.md'))
+      } catch {}
+      for (const n of names.sort()) add(readCopy(dir, join(dir, folder, n), join(folder, n)))
+    }
     if (planFile && !isAbsolute(planFile)) add(readCopy(dir, join(dir, planFile), planFile))
   }
   if (planFile && isAbsolute(planFile)) {

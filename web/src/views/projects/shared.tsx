@@ -120,6 +120,10 @@ export interface MapPlan {
   file: string
   slug: string
   title: string
+  /** A spec: its tasks are its acceptance criteria. */
+  criteria?: boolean
+  ref?: string
+  status?: string
   active: boolean
   tasks: MapTask[]
   sessions: string[]

@@ -24,6 +24,7 @@ import {
 import { type Candidate, type Link, type UnplannedGroup, groupUnplanned, matchSession } from './workmap-match.ts'
 import { type PlanCopy, type PlanTask, findPlans } from './workmap-plans.ts'
 import { sessionFacts } from './workmap-sessions.ts'
+import { type Trace, key, readTrace } from './workmap-trace.ts'
 
 /**
  * done: every step is ticked. looks_done: git shows its work. in_progress:
@@ -44,6 +45,10 @@ export interface MapPlan {
   slug: string
   title: string
   /** A live or recent session is on it. */
+  /** A spec: its tasks are its acceptance criteria. */
+  criteria?: boolean
+  ref?: string
+  status?: string
   active: boolean
   tasks: MapTask[]
   /** Ids of the sessions on this plan whose task is not known. */
@@ -86,6 +91,8 @@ export type Pin = { plan: string | null; task: string | null }
 
 export interface MapOptions {
   planFile?: string
+  /** The folders, relative to a checkout, whose .md files are plans or specs. */
+  planFolders?: string[]
   sessions?: SessionIn[]
   pins?: Record<string, Pin>
   /** Claims by session id, from cs. */
@@ -130,16 +137,30 @@ export interface Repo {
   all: Trailer[]
   refs: string[]
   plans: Map<string, PlanCopy[]>
+  /** The ids of the plans that are specs. */
+  known: Set<string>
+  /** What names the specs' criteria; null when no plan is a spec with an id. */
+  trace: Trace | null
 }
 
-/** What the repository itself says: its checkouts, plans and the commits that name tasks. */
-export async function readRepo(root: string, planFile?: string): Promise<Repo> {
+/**
+ * What the repository itself says: its checkouts, plans and the commits that
+ * name tasks. What names the specs' criteria is read apart (traceRepo): it
+ * searches whole branches, so it is asked only of the branches that matter.
+ */
+export async function readRepo(root: string, planFile?: string, folders?: string[]): Promise<Repo> {
   const cos = await checkouts(root)
   const [base, all] = cos.length ? await Promise.all([defaultBranch(root), trailers(root)]) : ['', []]
   const refs = [...new Set([base, ...cos.map((c) => c.branch || c.head)].filter(Boolean))]
   // A folder that is not a repository can still hold a plan.
-  const plans = findPlans(cos.length ? cos.map((c) => c.path) : [root], planFile)
-  return { cos, base, all, refs, plans }
+  const plans = findPlans(cos.length ? cos.map((c) => c.path) : [root], planFile, folders)
+  const known = new Set([...plans.values()].flatMap((copies) => copies.map((c) => c.doc.ref || '')).filter(Boolean))
+  return { cos, base, all, refs, plans, known, trace: null }
+}
+
+/** Reads what names the specs' criteria: on the default branch, and on these branches (those sessions work on). */
+export async function traceRepo(root: string, repo: Repo, branches: string[] = []) {
+  if (repo.cos.length && repo.known.size) repo.trace = await readTrace(root, [...new Set([repo.base, ...branches].filter(Boolean))], repo.known)
 }
 
 const short = (hash: string) => hash.slice(0, 7)
@@ -159,6 +180,37 @@ async function mapTask(root: string, repo: Repo, file: string, task: PlanTask, e
   return { ...task, state: ticked ? 'done' : looksDone(e) ? 'looks_done' : partlyThere(e) ? 'partly' : 'untouched', evidence, sessions: [] }
 }
 
+/**
+ * A criterion's state. Looks done: a test on the default branch names it.
+ * Partly: a test on another branch does, or code does, or a commit does.
+ * That a test was written is all this knows; not that it passes.
+ */
+function mapCriterion(repo: Repo, ref: string | undefined, task: PlanTask): MapTask {
+  const evidence: Evidence[] = []
+  let state: TaskState = 'untouched'
+  if (ref && repo.trace) {
+    const k = key(ref, task.id)
+    const main = repo.trace.on.get(repo.base)?.get(k)
+    if (main?.tests.length) {
+      state = 'looks_done'
+      evidence.push({ kind: 'exists', text: `A test on ${repo.base} names it: ${names(main.tests)}` })
+    } else {
+      for (const [branch, hits] of repo.trace.on) {
+        const c = hits.get(k)
+        if (branch === repo.base || !c?.tests.length) continue
+        evidence.push({ kind: 'exists', text: `A test on ${branch} names it: ${names(c.tests)}` })
+        break
+      }
+      if (main?.code.length) evidence.push({ kind: 'exists', text: `Code on ${repo.base} names it: ${names(main.code)}` })
+    }
+    const commit = repo.trace.said.find((s) => s.ref === ref && s.n === task.id)
+    if (commit) evidence.push({ kind: 'commit', text: `Commit ${short(commit.hash)} names it: ${commit.subject}` })
+    if (state === 'untouched' && evidence.length) state = 'partly'
+  }
+  const ticked = task.steps.total > 0 && task.steps.checked === task.steps.total
+  return { ...task, state: ticked ? 'done' : state, evidence, sessions: [] }
+}
+
 /** A plan's tasks with their states, read from the newest copy of the plan. */
 export async function mapPlans(root: string, repo: Repo): Promise<MapPlan[]> {
   const out = await Promise.all(
@@ -168,8 +220,11 @@ export async function mapPlans(root: string, repo: Repo): Promise<MapPlan[]> {
         file,
         slug: doc.slug,
         title: doc.title,
+        criteria: doc.criteria,
+        ref: doc.ref,
+        status: doc.status,
         active: false,
-        tasks: await Promise.all(doc.tasks.map((t, i) => mapTask(root, repo, file, t, doc.tasks.slice(0, i)))),
+        tasks: doc.criteria ? doc.tasks.map((t) => mapCriterion(repo, doc.ref, t)) : await Promise.all(doc.tasks.map((t, i) => mapTask(root, repo, file, t, doc.tasks.slice(0, i)))),
         sessions: [],
         where: copies.map((c) => c.worktree),
       }
@@ -230,7 +285,7 @@ interface Placed {
   facts: ReturnType<typeof sessionFacts>
 }
 
-async function linkSession(p: Placed, alone: boolean, repo: Repo, plans: MapPlan[], opts: MapOptions, now: number): Promise<WorkSession> {
+async function linkSession(p: Placed, alone: boolean, own: boolean, repo: Repo, plans: MapPlan[], opts: MapOptions, now: number): Promise<WorkSession> {
   const { s, co, facts } = p
   // What it changed: its own edits first (they have times), then what git shows
   // for its checkout, when no other session shares that checkout.
@@ -245,12 +300,14 @@ async function linkSession(p: Placed, alone: boolean, repo: Repo, plans: MapPlan
     seen.add(rel)
   }
   let mine: Trailer[] = []
+  let said: Trace['said'] = []
   if (co && p.current && alone) {
     const onBase = !!repo.base && (co.branch === repo.base || 'origin/' + co.branch === repo.base)
     const [git, commits]: [Changed[], Set<string>] = await Promise.all([changedIn(co, repo.base), onBase ? commitsSince(co, s.startedAt || '') : aheadOf(co, repo.base)])
     for (const c of git) if (!seen.has(c.rel)) changed.push({ rel: c.rel, at: null })
     loose = git.find((c) => c.how === 'uncommitted')?.rel ?? null
     mine = repo.all.filter((t) => commits.has(t.hash))
+    said = (repo.trace?.said || []).filter((t) => commits.has(t.hash))
   }
   // Each plan as the session sees it: the copy in its own checkout, when it has one.
   const candidates: Candidate[] = plans.map((mp) => {
@@ -259,7 +316,8 @@ async function linkSession(p: Placed, alone: boolean, repo: Repo, plans: MapPlan
     return { ...doc, settled: mp.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').map((t) => t.id) }
   })
   const pin = opts.pins?.[s.id]
-  const link = matchSession({ branch: p.branch, named: facts.plans, changed, trailers: mine, pin }, candidates)
+  const notes = (opts.claims?.[s.id] || []).map((c) => c.note).filter(Boolean)
+  const link = matchSession({ branch: p.branch, named: facts.plans, changed, trailers: mine, pin, notes, said, ownBranch: own }, candidates)
   return {
     id: s.id,
     live: p.live,
@@ -280,8 +338,7 @@ async function linkSession(p: Placed, alone: boolean, repo: Repo, plans: MapPlan
  * the past day; without any, the map is the plans alone.
  */
 export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise<WorkMap> {
-  const repo = await readRepo(root, opts.planFile)
-  const plans = await mapPlans(root, repo)
+  const repo = await readRepo(root, opts.planFile, opts.planFolders)
   const now = opts.now ?? Date.now()
   const recent = (opts.sessions || []).filter((s) => s.running || now - (Date.parse(s.updatedAt || '') || 0) < RECENT_MS)
 
@@ -298,12 +355,14 @@ export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise
     const editedHere = !!co && facts.edits.some((e) => now - (Date.parse(e.at) || 0) < RECENT_MS && checkoutOf(repo.cos, e.path) === co)
     return { s, live: s.running, co, current, editedHere, facts, branch: s.running && co ? co.branch : facts.branch || co?.branch || '' }
   })
+  await traceRepo(root, repo, placed.map((p) => p.co?.branch || p.co?.head || ''))
+  const plans = await mapPlans(root, repo)
   const sharing = new Map<string, number>()
   for (const p of placed) if (p.co && p.live) sharing.set(p.co.path, (sharing.get(p.co.path) || 0) + 1)
   const tenants = new Map<string, number>()
   for (const p of placed) if (p.co) tenants.set(p.co.path, (tenants.get(p.co.path) || 0) + 1)
-  const sessions = await Promise.all(placed.map((p) => linkSession(p, !p.co || (sharing.get(p.co.path) || 0) <= 1, repo, plans, opts, now)))
   const own = new Map(placed.map((p) => [p.s.id, !p.co || (tenants.get(p.co.path) || 0) <= 1 || p.editedHere]))
+  const sessions = await Promise.all(placed.map((p) => linkSession(p, !p.co || (sharing.get(p.co.path) || 0) <= 1, own.get(p.s.id) !== false, repo, plans, opts, now)))
 
   for (const ws of sessions) {
     const plan = ws.link && plans.find((p) => p.file === ws.link!.plan)
@@ -333,7 +392,8 @@ export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise
   )
 
   let nudge = false
-  if (plans.length) {
+  // The commit line names a plan's task; a spec's criteria are named in words already.
+  if (plans.some((p) => !p.criteria)) {
     try {
       nudge = !readFileSync(join(root, 'CLAUDE.md'), 'utf8').includes(NUDGE_MARK)
     } catch {
