@@ -3,9 +3,27 @@
 // files, git and transcripts; nothing is asked of a model or written to a
 // plan.
 // scripts/workmap-test.mjs checks it; scripts/workmap-print.mjs prints one.
-import { basename } from 'node:path'
-import { type Checkout, type Evidence, type Trailer, checkouts, defaultBranch, looksDone, madeBy, partlyThere, taskEvidence, trailers } from './workmap-git.ts'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join, relative, sep } from 'node:path'
+import {
+  type Changed,
+  type Checkout,
+  type Evidence,
+  type Trailer,
+  aheadOf,
+  changedIn,
+  checkouts,
+  commitsSince,
+  defaultBranch,
+  looksDone,
+  madeBy,
+  partlyThere,
+  taskEvidence,
+  trailers,
+} from './workmap-git.ts'
+import { type Candidate, type Link, type UnplannedGroup, groupUnplanned, matchSession } from './workmap-match.ts'
 import { type PlanCopy, type PlanTask, findPlans } from './workmap-plans.ts'
+import { sessionFacts } from './workmap-sessions.ts'
 
 /**
  * done: every step is ticked. in_progress: a live session is on it.
@@ -33,13 +51,77 @@ export interface MapPlan {
   where: string[]
 }
 
+/** A session as the map sees it; its state, account and the rest come from the session list, by id. */
+export interface WorkSession {
+  id: string
+  /** Running now; false for one that ended in the last day. */
+  live: boolean
+  /** The checkout it works in; empty when that folder is gone. */
+  checkout: string
+  branch: string
+  /** The plan and task it is on; null when it follows no plan. */
+  link: Link | null
+  pinned: boolean
+  lastChange: { rel: string; at: string | null } | null
+  lastPrompt: string
+  claims: { pattern: string; note: string }[]
+  subagents: { description: string; detail: string }[]
+}
+
+/** What the map needs to know of a session; the server's Session has all of it. */
+export interface SessionIn {
+  id: string
+  running: boolean
+  cwd: string
+  projectRoot: string
+  startedAt: string | null
+  updatedAt: string | null
+  transcriptPath: string
+  background: { type: string; description: string; detail: string }[]
+  lastPrompt?: { text: string } | null
+}
+
+export type Pin = { plan: string | null; task: string | null }
+
+export interface MapOptions {
+  planFile?: string
+  sessions?: SessionIn[]
+  pins?: Record<string, Pin>
+  /** Claims by session id, from cs. */
+  claims?: Record<string, { pattern: string; note: string }[]>
+  /** The last thing a person asked a session, for those whose record doesn't carry it. */
+  lastPrompt?: (transcriptPath: string) => string
+  now?: number
+}
+
 export interface WorkMap {
   root: string
   plans: MapPlan[]
+  sessions: WorkSession[]
+  /** The sessions that follow no plan, by ticket or branch. */
+  unplanned: UnplannedGroup[]
+  /** The project has plans and its CLAUDE.md doesn't yet ask for the commit line that names a task. */
+  nudge: boolean
   /** A transcript is still being read; ask again shortly. */
   pending: boolean
   computedAt: number
 }
+
+const RECENT_MS = 24 * 3600 * 1000
+
+/** Why a pin can't be set on this map, or null when it can. */
+export function checkPin(map: WorkMap, sessionId: unknown, pin: { plan?: unknown; task?: unknown }): string | null {
+  if (typeof sessionId !== 'string' || !map.sessions.some((s) => s.id === sessionId)) return 'That session is not working in this project.'
+  if (pin.plan === null) return pin.task === null || pin.task === undefined ? null : 'A task needs its plan.'
+  const plan = typeof pin.plan === 'string' ? map.plans.find((p) => p.file === pin.plan) : undefined
+  if (!plan) return 'That plan was not found.'
+  if (pin.task === null || pin.task === undefined) return null
+  return typeof pin.task === 'string' && plan.tasks.some((t) => t.id === pin.task) ? null : 'That task is not in the plan.'
+}
+
+/** The line Central offers to add to a project's CLAUDE.md, and how to tell it is there. */
+export const NUDGE_LINE = 'When you work from a plan in docs/superpowers/plans, end each commit message with `Plan: <file> Task <n>`.'
+export const NUDGE_MARK = 'Plan: <file> Task'
 
 export interface Repo {
   cos: Checkout[]
@@ -97,7 +179,164 @@ export async function mapPlans(root: string, repo: Repo): Promise<MapPlan[]> {
   return out.sort((a, b) => newest(b) - newest(a))
 }
 
-export async function buildWorkMap(root: string, opts: { planFile?: string } = {}): Promise<WorkMap> {
+const MIN_CALLS = 3
+
+const inside = (dir: string, p: string) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep)
+
+/** The checkout a path is in: the deepest one, since a worktree can sit inside the main checkout. */
+function checkoutOf(cos: Checkout[], p: string): Checkout | null {
+  let best: Checkout | null = null
+  for (const c of cos) if (inside(c.path, p) && (!best || c.path.length > best.path.length)) best = c
+  return best
+}
+
+/**
+ * The checkout a session's latest tool calls name. A session started in the
+ * main checkout often works in a worktree through commands and scripts, so
+ * its own folder says less than the paths it uses.
+ */
+function workingIn(cos: Checkout[], recent: string[]): Checkout | null {
+  // Worktrees only: nearly every path names the main checkout, tools and notes included,
+  // so naming it says nothing. Deepest first, in case one worktree sits inside another.
+  const deepest = cos.filter((c) => !c.main).sort((a, b) => b.path.length - a.path.length)
+  const calls = new Map<Checkout, number>()
+  for (const text of recent) {
+    for (const c of deepest) {
+      const i = text.indexOf(c.path)
+      if (i < 0) continue
+      const next = text[i + c.path.length]
+      if (next === undefined || next === '/' || next === '"' || next === "'" || next === ' ' || next === '\\') {
+        calls.set(c, (calls.get(c) || 0) + 1)
+        break
+      }
+    }
+  }
+  // The one most of its latest calls name; one call in passing (a search, a comparison) is not working there.
+  let best: Checkout | null = null
+  for (const [c, n] of calls) if (n >= MIN_CALLS && (!best || n > calls.get(best)!)) best = c
+  return best
+}
+
+interface Placed {
+  s: SessionIn
+  live: boolean
+  co: Checkout | null
+  branch: string
+  /** The checkout is still on the branch the session worked on, so its git state is the session's. */
+  current: boolean
+  /** It has edited files in its checkout: the branch there is its own, even when others share the checkout. */
+  editedHere: boolean
+  facts: ReturnType<typeof sessionFacts>
+}
+
+async function linkSession(p: Placed, alone: boolean, repo: Repo, plans: MapPlan[], opts: MapOptions, now: number): Promise<WorkSession> {
+  const { s, co, facts } = p
+  // What it changed: its own edits first (they have times), then what git shows
+  // for its checkout, when no other session shares that checkout.
+  const changed: { rel: string; at: string | null }[] = []
+  let loose: string | null = null // a file git shows changed and not yet committed
+  const seen = new Set<string>()
+  for (const e of facts.edits) {
+    const home = checkoutOf(repo.cos, e.path)
+    if (!home) continue
+    const rel = relative(home.path, e.path)
+    if (!seen.has(rel)) changed.push({ rel, at: e.at || null })
+    seen.add(rel)
+  }
+  let mine: Trailer[] = []
+  if (co && p.current && alone) {
+    const onBase = !!repo.base && (co.branch === repo.base || 'origin/' + co.branch === repo.base)
+    const [git, commits]: [Changed[], Set<string>] = await Promise.all([changedIn(co, repo.base), onBase ? commitsSince(co, s.startedAt || '') : aheadOf(co, repo.base)])
+    for (const c of git) if (!seen.has(c.rel)) changed.push({ rel: c.rel, at: null })
+    loose = git.find((c) => c.how === 'uncommitted')?.rel ?? null
+    mine = repo.all.filter((t) => commits.has(t.hash))
+  }
+  // Each plan as the session sees it: the copy in its own checkout, when it has one.
+  const candidates: Candidate[] = plans.map((mp) => {
+    const copies = repo.plans.get(mp.file)!
+    const doc = (co && copies.find((c) => c.worktree === co.path)?.doc) || copies[0].doc
+    return { ...doc, settled: mp.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').map((t) => t.id) }
+  })
+  const pin = opts.pins?.[s.id]
+  const link = matchSession({ branch: p.branch, named: facts.plans, changed, trailers: mine, pin }, candidates)
+  return {
+    id: s.id,
+    live: p.live,
+    checkout: co?.path || '',
+    branch: p.branch,
+    link,
+    pinned: !!pin && (pin.plan === null || link?.evidence[0]?.kind === 'pin'),
+    // Its newest edit, unless that was days ago; else a file git shows changed and not committed.
+    lastChange: changed[0]?.at && now - Date.parse(changed[0].at) < RECENT_MS ? changed[0] : loose ? { rel: loose, at: null } : null,
+    lastPrompt: (s.lastPrompt?.text || opts.lastPrompt?.(s.transcriptPath) || '').slice(0, 600),
+    claims: opts.claims?.[s.id] || [],
+    subagents: s.background.filter((b) => b.type === 'subagent').map((b) => ({ description: b.description, detail: b.detail })),
+  }
+}
+
+/**
+ * A project's work map. Sessions are those running, or last heard from in
+ * the past day; without any, the map is the plans alone.
+ */
+export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise<WorkMap> {
   const repo = await readRepo(root, opts.planFile)
-  return { root, plans: await mapPlans(root, repo), pending: false, computedAt: Date.now() }
+  const plans = await mapPlans(root, repo)
+  const now = opts.now ?? Date.now()
+  const recent = (opts.sessions || []).filter((s) => s.running || now - (Date.parse(s.updatedAt || '') || 0) < RECENT_MS)
+
+  let pending = false
+  const placed: Placed[] = recent.map((s) => {
+    const facts = sessionFacts(s.transcriptPath)
+    if (facts.pending) pending = true
+    const cwd = [facts.cwd, s.cwd, s.projectRoot].find((d) => d && existsSync(d)) || ''
+    // Where its shell is, when that is a worktree; from the main checkout, the worktree its calls name.
+    const here = cwd ? checkoutOf(repo.cos, cwd) : null
+    const co = here && !here.main ? here : workingIn(repo.cos, facts.recent) || here
+    // A session that has ended may have left its checkout on another branch since.
+    const current = !!co && (s.running || !facts.branch || facts.branch === co.branch)
+    const editedHere = !!co && facts.edits.some((e) => now - (Date.parse(e.at) || 0) < RECENT_MS && checkoutOf(repo.cos, e.path) === co)
+    return { s, live: s.running, co, current, editedHere, facts, branch: s.running && co ? co.branch : facts.branch || co?.branch || '' }
+  })
+  const sharing = new Map<string, number>()
+  for (const p of placed) if (p.co && p.live) sharing.set(p.co.path, (sharing.get(p.co.path) || 0) + 1)
+  const tenants = new Map<string, number>()
+  for (const p of placed) if (p.co) tenants.set(p.co.path, (tenants.get(p.co.path) || 0) + 1)
+  const sessions = await Promise.all(placed.map((p) => linkSession(p, !p.co || (sharing.get(p.co.path) || 0) <= 1, repo, plans, opts, now)))
+  const own = new Map(placed.map((p) => [p.s.id, !p.co || (tenants.get(p.co.path) || 0) <= 1 || p.editedHere]))
+
+  for (const ws of sessions) {
+    const plan = ws.link && plans.find((p) => p.file === ws.link!.plan)
+    if (!plan) continue
+    plan.active = true
+    const task = ws.link!.task ? plan.tasks.find((t) => t.id === ws.link!.task) : undefined
+    if (!task) {
+      plan.sessions.push(ws.id)
+      continue
+    }
+    task.sessions.push(ws.id)
+    if (ws.live && task.state !== 'done') task.state = 'in_progress'
+  }
+  // In a checkout several sessions share, the branch is whatever one of them left it on:
+  // it names the work of those that have edited files there, and nobody else's.
+  const unplanned = groupUnplanned(
+    sessions
+      .filter((ws) => !ws.link)
+      .map((ws) => ({
+        id: ws.id,
+        branch: ws.branch,
+        own: own.get(ws.id),
+        notes: ws.claims.map((c) => c.note).filter(Boolean),
+        lastPrompt: ws.lastPrompt,
+      })),
+  )
+
+  let nudge = false
+  if (plans.length) {
+    try {
+      nudge = !readFileSync(join(root, 'CLAUDE.md'), 'utf8').includes(NUDGE_MARK)
+    } catch {
+      nudge = true
+    }
+  }
+  return { root, plans, sessions, unplanned, nudge, pending, computedAt: now }
 }

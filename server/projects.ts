@@ -296,7 +296,7 @@ async function checkRoot(input: unknown): Promise<string | null> {
   return roots.includes(p) || pins().includes(p) ? p : null
 }
 
-async function rootFrom(req: Request, res: Response, from: 'query' | 'body' = 'body'): Promise<string | null> {
+export async function rootFrom(req: Request, res: Response, from: 'query' | 'body' = 'body'): Promise<string | null> {
   const raw = from === 'query' ? req.query.root : req.body?.root
   const root = await checkRoot(raw)
   if (!root) {
@@ -549,6 +549,17 @@ function sessionCounts(list: Session[]) {
 
 function sessionsFor(root: string, sessions: Session[], sessionMap: Map<string, string>) {
   return sessions.filter((s) => s.projectRoot && (sessionMap.get(s.projectRoot) || s.projectRoot) === root)
+}
+
+/** The sessions of a project: those in its main checkout and in its worktrees. */
+export async function projectSessions(root: string): Promise<Session[]> {
+  const sessions = getStatus().sessions
+  return sessionsFor(root, sessions, await sessionRoots(sessions))
+}
+
+/** The plan file cs is told to read for a project, when it is told. */
+export function projectPlanFile(root: string): string | undefined {
+  return csProjects()[root]?.PlanFile || undefined
 }
 
 function summarize(root: string, git: GitSummary | null, plan: PlanSummary | null, sess: Session[], pinned: boolean): ProjectSummary {

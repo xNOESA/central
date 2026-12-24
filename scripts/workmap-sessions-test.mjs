@@ -51,6 +51,7 @@ is('plans named in tool calls, the one named last first', f.plans.map((x) => [x.
 is('when it was last named', f.plans[1].lastAt, '2026-01-01T10:05:00Z')
 is('edits, newest first, each file once', f.edits.map((e) => [e.path, e.at]), [['/x/server/a.ts', '2026-01-01T10:09:00Z'], ['/x/n.ipynb', '2026-01-01T10:08:00Z'], ['/x/server/b.ts', '2026-01-01T10:07:00Z']])
 is('the newest branch and folder', [f.branch, f.cwd], ['feature-x', '/x/wt'])
+is('its latest tool calls, newest first', [f.recent.length, f.recent[0], f.recent[1]], [8, '{"file_path":"relative.ts"}', '{"file_path":"/x/server/c.ts"}'])
 
 // Only what was added is read again.
 let before = reader.linesParsed
@@ -72,17 +73,19 @@ writeFileSync(p, uses('Edit', { file_path: '/x/fresh.ts' }))
 f = await facts(p)
 is('a transcript written anew starts over', f.edits.map((e) => e.path), ['/x/fresh.ts'])
 
-is('no transcript', sessionFacts(''), { plans: [], edits: [], branch: '', cwd: '', pending: false })
+is('no transcript', sessionFacts(''), { plans: [], edits: [], branch: '', cwd: '', recent: [], pending: false })
 is('a transcript that is not there', sessionFacts(join(dir, 'gone.jsonl')).edits, [])
 is('not a transcript', sessionFacts(join(dir, 'notes.txt')).pending, false)
 is('lines that are not JSON', (await facts(file('{"type":"tool_use" broken\n' + uses('Edit', { file_path: '/x/ok.ts' })))).edits.map((e) => e.path), ['/x/ok.ts'])
-is('an empty transcript', await facts(file('')), { plans: [], edits: [], branch: '', cwd: '', pending: false })
+is('an empty transcript', await facts(file('')), { plans: [], edits: [], branch: '', cwd: '', recent: [], pending: false })
 
 // More edits than are kept.
 let many = ''
 for (let i = 0; i < 320; i++) many += uses('Edit', { file_path: `/x/f${i}.ts` })
 f = await facts(file(many))
 is('the newest 300 edits are kept', [f.edits.length, f.edits[0].path, f.edits[299].path], [300, '/x/f319.ts', '/x/f20.ts'])
+is('and the latest 40 tool calls', [f.recent.length, f.recent[0], f.recent[39]], [40, '{"file_path":"/x/f319.ts"}', '{"file_path":"/x/f280.ts"}'])
+is('a long tool call is cut', (await facts(file(uses('Write', { file_path: '/x/long.ts', content: 'y'.repeat(9000) })))).recent[0].length, 4000)
 
 // A long transcript: answers at once, complete when read.
 const big = join(dir, 'big.jsonl')

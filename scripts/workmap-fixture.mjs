@@ -74,3 +74,31 @@ export function buildRepo(dir) {
   put(root, PLAN_REL, PLAN)
   return { root, worktree }
 }
+
+// ---------- sessions ----------
+
+// Timed a minute ago: what a session did days ago is not what it is doing now.
+const record = (r) => JSON.stringify({ timestamp: new Date(Date.now() - 60_000).toISOString(), ...r }) + '\n'
+
+/** A transcript line: Claude calling a tool. */
+export function uses(name, input, extra = {}) {
+  return record({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name, input }] }, ...extra })
+}
+
+/** A transcript line: a person asking for something. */
+export function asks(text, extra = {}) {
+  return record({ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: text }, ...extra })
+}
+
+/** Writes a transcript and returns its path. */
+export function transcript(dir, id, text) {
+  const p = join(dir, 'transcripts', `${id}.jsonl`)
+  mkdirSync(dirname(p), { recursive: true })
+  writeFileSync(p, text)
+  return p
+}
+
+/** A session as the work map takes it. */
+export function session(id, cwd, transcriptPath, over = {}) {
+  return { id, name: id, running: true, cwd, projectRoot: cwd, startedAt: new Date(Date.now() - 3600_000).toISOString(), updatedAt: new Date().toISOString(), transcriptPath, background: [], ...over }
+}

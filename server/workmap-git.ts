@@ -152,6 +152,13 @@ export async function aheadOf(checkout: Checkout, base: string): Promise<Set<str
   return new Set(r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [])
 }
 
+/** The commits a checkout has made since a time (at most 500): for a session that commits straight to the default branch. */
+export async function commitsSince(checkout: Checkout, iso: string): Promise<Set<string>> {
+  if (!checkout.head || !iso || !isFinite(Date.parse(iso))) return new Set()
+  const r = await git(checkout.path, ['rev-list', '-n', '500', `--since=${iso}`, 'HEAD'])
+  return new Set(r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [])
+}
+
 const TRAILER = /^Plan:\s*(\S+)\s+Task\s+([A-Za-z0-9]+)/gm
 
 /** The trailers in one commit message. */

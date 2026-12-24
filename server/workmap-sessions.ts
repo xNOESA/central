@@ -13,11 +13,15 @@ export interface SessionFacts {
   edits: { path: string; at: string }[]
   branch: string
   cwd: string
+  /** Its latest tool calls' inputs as text, newest first: where it is working shows in the paths they name. */
+  recent: string[]
   /** The first read is still running. */
   pending: boolean
 }
 
 const MAX_EDITS = 300
+const MAX_RECENT = 40
+const RECENT_CHARS = 4000
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const PLAN_REF = /docs\/superpowers\/plans\/([\w.-]+\.md)/g
 const TOOL_USE = Buffer.from('"tool_use"')
@@ -29,6 +33,7 @@ interface State {
   size: number
   plans: Map<string, { count: number; lastAt: string }>
   edits: Map<string, string>
+  recent: string[]
   branch: string
   cwd: string
   reading: Promise<void> | null
@@ -63,9 +68,12 @@ function take(st: State, line: Buffer, last: boolean) {
   const named = line.includes(PLANS_DIR)
   for (const c of content) {
     if (c?.type !== 'tool_use' || !c.input || typeof c.input !== 'object') continue
+    const text = JSON.stringify(c.input)
+    st.recent.push(text.length > RECENT_CHARS ? text.slice(0, RECENT_CHARS) : text)
+    if (st.recent.length > MAX_RECENT * 2) st.recent = st.recent.slice(-MAX_RECENT)
     if (named) {
       const seen = new Set<string>()
-      for (const m of JSON.stringify(c.input).matchAll(PLAN_REF)) seen.add(m[1])
+      for (const m of text.matchAll(PLAN_REF)) seen.add(m[1])
       for (const name of seen) {
         const file = `docs/superpowers/plans/${name}`
         const p = st.plans.get(file) || { count: 0, lastAt: '' }
@@ -125,12 +133,13 @@ function start(path: string, st: State, size: number) {
 }
 
 function view(st: State | undefined): SessionFacts {
-  if (!st) return { plans: [], edits: [], branch: '', cwd: '', pending: false }
+  if (!st) return { plans: [], edits: [], branch: '', cwd: '', recent: [], pending: false }
   return {
     plans: [...st.plans].map(([file, p]) => ({ file, ...p })).reverse(),
     edits: [...st.edits].map(([path, at]) => ({ path, at })).reverse(),
     branch: st.branch,
     cwd: st.cwd,
+    recent: st.recent.slice(-MAX_RECENT).reverse(),
     pending: !st.read,
   }
 }
@@ -147,7 +156,7 @@ export function sessionFacts(transcriptPath: string): SessionFacts {
   let st = states.get(transcriptPath)
   if (st && size < st.size && !st.reading) st = undefined // written anew
   if (!st) {
-    st = { offset: 0, size: 0, plans: new Map(), edits: new Map(), branch: '', cwd: '', reading: null, read: false }
+    st = { offset: 0, size: 0, plans: new Map(), edits: new Map(), recent: [], branch: '', cwd: '', reading: null, read: false }
     states.set(transcriptPath, st)
   }
   if (size <= st.offset) {

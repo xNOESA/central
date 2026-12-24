@@ -2,7 +2,7 @@
 // what counts as a guess, and how sessions that follow no plan are grouped.
 // usage: node scripts/workmap-match-test.mjs
 import { parsePlanDoc } from '../server/workmap-plans.ts'
-import { groupUnplanned, matchSession, slugMatches, ticketIn } from '../server/workmap-match.ts'
+import { groupUnplanned, matchSession, slugMatches, ticketIn, ticketOf } from '../server/workmap-match.ts'
 
 let failures = 0
 const is = (label, got, want) => {
@@ -77,6 +77,8 @@ is('a commit names a lettered task', where(matchSession({ ...none, trailers: [{ 
 
 // Not on a plan.
 is('ticket ids', [ticketIn('EX-005 move the fetcher (DOC-0439)'), ticketIn('phase-2/ex-005-x'), ticketIn('see ABC-12.'), ticketIn('UTF-8x'), ticketIn('nothing')], ['EX-005', null, 'ABC-12', null, null])
+is('a ticket in a branch name', [ticketOf('phase-2/ex-050-notices', []), ticketOf('phase-2/ab-1-x', ['AB-1 budgets']), ticketOf('ux-review-2-fixes', []), ticketOf('main', [])], ['EX-050', 'AB-1', null, null])
+is('the branch before the notes; the newest note before older ones', [ticketOf('phase-2/ex-050-notices', ['AB-001 older work']), ticketOf('main', ['AB-002 newest', 'AB-001 older'])], ['EX-050', 'AB-002'])
 const groups = groupUnplanned([
   { id: 's1', branch: 'phase-2/thing', notes: ['ABC-12 move the fetcher'], lastPrompt: 'go on' },
   { id: 's2', branch: 'other', notes: ['cleanup', 'also ABC-12 tests'], lastPrompt: 'run them' },
@@ -86,7 +88,14 @@ const groups = groupUnplanned([
   { id: 's6', branch: 'main', notes: [], lastPrompt: 'tidy' },
 ])
 is('by ticket, then by branch, then the rest', groups.map((g) => [g.kind, g.title, g.sessions]), [['ticket', 'ABC-12', ['s1', 's2']], ['branch', 'story-outfits', ['s3', 's4']], ['branch', 'main', ['s6']], ['none', '', ['s5']]])
-is('labelled by a note when there is one', groups.map((g) => g.label), ['ABC-12 move the fetcher', 'outfits for the second story', '', ''])
+is('a ticket is labelled by a note; a branch only when one session is on it', groups.map((g) => g.label), ['ABC-12 move the fetcher', '', '', ''])
+is('one session on a branch, with a note', groupUnplanned([{ id: 's', branch: 'outfits', notes: ['hats'], lastPrompt: 'x' }])[0].label, 'hats')
+const shared = groupUnplanned([
+  { id: 'a', branch: 'phase-1/abc-021-route', own: false, notes: [], lastPrompt: 'update the tracker' },
+  { id: 'b', branch: 'phase-1/abc-021-route', own: false, notes: ['ABC-30 the gateway'], lastPrompt: 'go' },
+  { id: 'c', branch: 'phase-1/abc-021-route', own: true, notes: [], lastPrompt: 'go' },
+])
+is("a shared checkout's branch names nobody's ticket", shared.map((g) => [g.kind, g.title, g.sessions]), [['ticket', 'ABC-021', ['c']], ['ticket', 'ABC-30', ['b']], ['branch', 'phase-1/abc-021-route', ['a']]])
 
 console.log(failures ? `\n${failures} failed` : '\nall ok')
 process.exit(failures ? 1 : 0)

@@ -155,15 +155,39 @@ export interface UnplannedGroup {
   sessions: string[]
 }
 
-/** Sessions that follow no plan, grouped by the ticket their notes or branch name, else by branch. */
-export function groupUnplanned(list: { id: string; branch: string; notes: string[]; lastPrompt: string }[]): UnplannedGroup[] {
+/**
+ * The ticket a session is on. Its branch says it best ("phase-2/abc-012-thing"
+ * is ABC-012): a branch is where it works now, while notes pile up from
+ * earlier work. A branch word with a small number ("phase-2") is a ticket
+ * only when a note names it too. Failing that, the newest note that names one.
+ */
+export function ticketOf(branch: string, notes: string[]): string | null {
+  const said = notes.join('\n')
+  for (const m of branch.matchAll(/(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![A-Za-z0-9])/g)) {
+    const id = m[1].toUpperCase()
+    if (/-\d{3,}$/.test(id) || said.includes(id)) return id
+  }
+  for (const n of notes) {
+    const id = ticketIn(n)
+    if (id) return id
+  }
+  return null
+}
+
+/**
+ * Sessions that follow no plan, grouped by the ticket their branch or notes
+ * name, else by branch. Notes are given newest first.
+ */
+export function groupUnplanned(list: { id: string; branch: string; own?: boolean; notes: string[]; lastPrompt: string }[]): UnplannedGroup[] {
   const groups = new Map<string, UnplannedGroup>()
   for (const s of list) {
-    const ticket = ticketIn([...s.notes, s.branch].join('\n'))
+    // own: the branch is this session's, not one it shares a checkout with others on.
+    const ticket = ticketOf(s.own === false ? '' : s.branch, s.notes)
     const kind = ticket ? 'ticket' : s.branch ? 'branch' : 'none'
     const title = ticket || s.branch
     const key = `${kind}:${title}`
-    const note = (ticket && s.notes.find((n) => n.includes(ticket))) || s.notes[0] || ''
+    // A note about another ticket would mislabel this one.
+    const note = ticket ? s.notes.find((n) => n.includes(ticket)) || '' : s.notes[0] || ''
     const label = (note || s.lastPrompt).replace(/\s+/g, ' ').trim()
     const g = groups.get(key)
     if (g) {
@@ -172,6 +196,8 @@ export function groupUnplanned(list: { id: string; branch: string; notes: string
       if (note && !g.label) g.label = label
     } else groups.set(key, { key, kind, title, label: kind === 'none' ? '' : note ? label : '', sessions: [s.id] })
   }
+  // Sessions that merely share a branch may be on different things: a note of one doesn't describe the rest.
+  for (const g of groups.values()) if (g.kind === 'branch' && g.sessions.length > 1) g.label = ''
   const order = { ticket: 0, branch: 1, none: 2 }
   return [...groups.values()].sort((a, b) => order[a.kind] - order[b.kind] || b.sessions.length - a.sessions.length || a.title.localeCompare(b.title))
 }
