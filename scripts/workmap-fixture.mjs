@@ -77,8 +77,8 @@ export function buildRepo(dir) {
 
 // ---------- sessions ----------
 
-// Timed a minute ago: what a session did days ago is not what it is doing now.
-const record = (r) => JSON.stringify({ timestamp: new Date(Date.now() - 60_000).toISOString(), ...r }) + '\n'
+// Timed now: after the repository's commits, as a session's edits since its last commit are.
+const record = (r) => JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + '\n'
 
 /** A transcript line: Claude calling a tool. */
 export function uses(name, input, extra = {}) {
