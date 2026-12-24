@@ -75,12 +75,13 @@ function filesByPlan(changed: MatchInput['changed'], plans: Candidate[]) {
 
 /** The task of a plan a session is on, from the files it changed and the commits that name tasks. */
 function taskOf(plan: Candidate, input: MatchInput): { task: string; evidence: Evidence } | null {
-  // The newest changed file that one task alone lists. Unfinished tasks first: a
+  // The newest changed file that one task alone lists. An unfinished task first: a
   // finished task's file changing again is more often upkeep than a return to it.
-  for (const tasks of [open(plan), plan.tasks]) {
+  const unfinished = new Set(open(plan).map((t) => t.id))
+  for (const wanted of [(t: PlanTask) => unfinished.has(t.id), () => true]) {
     for (const c of input.changed) {
-      const hits = tasks.filter((t) => lists(t, c.rel))
-      if (hits.length === 1) return { task: hits[0].id, evidence: { kind: 'files', text: `Changed ${c.rel}, which only Task ${hits[0].id} lists` } }
+      const hits = plan.tasks.filter((t) => lists(t, c.rel))
+      if (hits.length === 1 && wanted(hits[0])) return { task: hits[0].id, evidence: { kind: 'files', text: `Changed ${c.rel}, which only Task ${hits[0].id} lists` } }
     }
   }
   const t = input.trailers.find((x) => samePlan(plan, x.plan) && plan.tasks.some((k) => k.id.toLowerCase() === x.task.toLowerCase()))

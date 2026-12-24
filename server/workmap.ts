@@ -26,8 +26,9 @@ import { type PlanCopy, type PlanTask, findPlans } from './workmap-plans.ts'
 import { sessionFacts } from './workmap-sessions.ts'
 
 /**
- * done: every step is ticked. in_progress: a live session is on it.
- * looks_done: git shows its work. partly: git shows some of it.
+ * done: every step is ticked. looks_done: git shows its work. in_progress:
+ * a live session is on it and its work is not all there. partly: git shows
+ * some of it and nobody is on it.
  */
 export type TaskState = 'done' | 'in_progress' | 'looks_done' | 'partly' | 'untouched'
 
@@ -314,7 +315,8 @@ export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise
       continue
     }
     task.sessions.push(ws.id)
-    if (ws.live && task.state !== 'done') task.state = 'in_progress'
+    // A task whose work git already shows stays as it is: the session was last seen there, no more.
+    if (ws.live && (task.state === 'untouched' || task.state === 'partly')) task.state = 'in_progress'
   }
   // In a checkout several sessions share, the branch is whatever one of them left it on:
   // it names the work of those that have edited files there, and nobody else's.

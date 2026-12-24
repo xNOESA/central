@@ -1,0 +1,516 @@
+// A project's Overview: its active plans with the sessions on each task,
+// the sessions that follow no plan, and the plans nobody is on. The links
+// are inferred by the server (server/workmap.ts); a guess is shown as a
+// guess, with its reasons, and can be corrected with a pin.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronRight, MoreHorizontal, Pin, Plus } from 'lucide-react'
+import { Button, Field, Meter, Modal, Spinner, StateDot } from '../../components/ui'
+import { api, q } from '../../lib/api'
+import { ago, plural } from '../../lib/format'
+import { toast, useStore } from '../../lib/store'
+import type { Session, SessionState } from '../../lib/types'
+import '../../styles/workmap.css'
+import { Notes, Overlaps } from './Coord'
+import { InlineMd, openSession, type Evidence, type MapPlan, type MapTask, type TaskState, type WorkMap, type WorkSession } from './shared'
+
+const ORDER: Record<SessionState, number> = { needs_you: 0, working: 1, background: 2, starting: 3, idle: 4, unknown: 5, unmanaged: 6, ended: 7 }
+
+/** A project's work map, kept fresh while the page is visible. missing: the server has no such route (not restarted since an update). */
+export function useWorkMap(root: string) {
+  const [map, setMap] = useState<WorkMap | null>(null)
+  const [missing, setMissing] = useState(false)
+  // Reload when a session here starts, stops or changes state, not on every status push.
+  const signature = useStore((s) => (s.status?.sessions || []).map((x) => `${x.id}:${x.running ? x.state : 'ended'}`).join(','))
+  const alive = useRef(true)
+  const load = useCallback(async () => {
+    try {
+      const m = await api.get<WorkMap>(`/api/projects/workmap${q({ root })}`)
+      if (alive.current) setMap(m)
+      return m
+    } catch (e: any) {
+      if (alive.current && /not found/i.test(e.message || '')) setMissing(true)
+      return null
+    }
+  }, [root])
+  useEffect(() => {
+    alive.current = true
+    setMap(null)
+    setMissing(false)
+    return () => {
+      alive.current = false
+    }
+  }, [root])
+  useEffect(() => {
+    load()
+    const t = setInterval(() => document.visibilityState === 'visible' && load(), 15_000)
+    return () => clearInterval(t)
+  }, [load, signature])
+  // Transcripts are read in the background the first time: ask again shortly.
+  useEffect(() => {
+    if (!map?.pending) return
+    const t = setTimeout(load, 1600)
+    return () => clearTimeout(t)
+  }, [map, load])
+  return { map, missing, setMap }
+}
+
+const MARK_TITLE: Record<TaskState, string> = {
+  done: 'Done: every step is ticked',
+  in_progress: 'In progress',
+  looks_done: 'Looks done',
+  partly: 'Partly there',
+  untouched: 'Not started',
+}
+
+/** Reasons, shown on hover or keyboard focus. */
+function Why({ evidence, children, label }: { evidence: Evidence[]; children: React.ReactNode; label: string }) {
+  if (!evidence.length) return <span className="wm-why plain">{children}</span>
+  return (
+    <span className="wm-why" tabIndex={0} aria-label={`${label}. ${evidence.map((e) => e.text).join('. ')}`}>
+      {children}
+      <span className="wm-pop" role="tooltip">
+        <span className="wm-pop-title">{label}</span>
+        {evidence.map((e, i) => (
+          <span key={i} className="wm-pop-line">
+            {e.text}
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
+function Mark({ task }: { task: MapTask }) {
+  return (
+    <Why evidence={task.state === 'in_progress' ? [] : task.evidence} label={MARK_TITLE[task.state]}>
+      <span className={`wm-mark ${task.state}`} title={task.evidence.length ? undefined : MARK_TITLE[task.state]} aria-label={MARK_TITLE[task.state]}>
+        {(task.state === 'done' || task.state === 'looks_done') && <Check size={10} strokeWidth={3.5} />}
+      </span>
+    </Why>
+  )
+}
+
+interface RowProps {
+  ws: WorkSession
+  s: Session | undefined
+  root: string
+  onPin: (ws: WorkSession) => void
+}
+
+function AgentRow({ ws, s, root, onPin }: RowProps) {
+  const name = s?.name || ws.id.slice(0, 8)
+  const state = s && ws.live ? s.state : 'ended'
+  const link = ws.link
+  const guess = link ? (link.task ? link.taskConfidence : link.confidence) === 'likely' : false
+  const where = ws.checkout && ws.checkout !== root ? ws.checkout.split('/').pop() : ''
+  const meta = [ws.live ? s?.stateLabel : 'Ended', s?.profile || s?.account, s && !ws.live ? ago(s.updatedAt) : ''].filter(Boolean).join(' · ')
+  const open = () => s && openSession(s)
+  return (
+    <div className={`wm-agent ${ws.live ? '' : 'wm-ended'}`} data-session={ws.id}>
+      <div className="wm-agent-main" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}>
+        <StateDot state={state} title={ws.live ? s?.stateLabel : 'Ended'} />
+        <div className="grow">
+          <div className="wm-agent-name">
+            <span className="truncate">{name}</span>
+            {link && ws.pinned && (
+              <span className="wm-tag" title="Pinned here by you">
+                <Pin size={10} /> pinned
+              </span>
+            )}
+            {link && !ws.pinned && (
+              <Why evidence={link.evidence} label={guess ? 'A guess, from' : 'Why it is here'}>
+                <span className={`wm-tag ${guess ? 'guess' : ''}`}>{guess ? 'likely' : 'why'}</span>
+              </Why>
+            )}
+            {!link && ws.pinned && (
+              <span className="wm-tag" title="Pinned by you as not on a plan">
+                <Pin size={10} /> pinned
+              </span>
+            )}
+          </div>
+          <div className="xs muted wm-agent-meta">
+            <span className="truncate">{meta}</span>
+            {ws.branch && (
+              <span className="chip co-branch" title={where ? `In the worktree ${where}` : 'In the main checkout'}>
+                {ws.branch}
+              </span>
+            )}
+            {ws.lastChange && (
+              <span className="truncate" title={ws.lastChange.rel}>
+                <span className="mono">{ws.lastChange.rel.split('/').pop()}</span>
+                {ws.lastChange.at ? ` · ${ago(ws.lastChange.at)}` : ' · not committed'}
+              </span>
+            )}
+          </div>
+          {ws.lastPrompt && (
+            <div className="xs wm-prompt truncate" title={ws.lastPrompt}>
+              {ws.lastPrompt.replace(/\s+/g, ' ')}
+            </div>
+          )}
+        </div>
+        {s && ws.live && s.contextPct !== null && (
+          <div className="pj-ctx" title={`${Math.round(s.contextPct)}% of context used`}>
+            <Meter pct={s.contextPct} level={s.contextPct > 85 ? 2 : s.contextPct > 65 ? 1 : 0} label="Context used" />
+          </div>
+        )}
+        {s && (
+          <Button
+            size="sm"
+            variant={ws.live ? 'default' : 'quiet'}
+            onClick={(e) => {
+              e.stopPropagation()
+              open()
+            }}
+          >
+            {ws.live ? 'Open' : 'Resume'}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="quiet"
+          iconOnly
+          icon={<MoreHorizontal size={14} />}
+          aria-label={`Say what ${name} is working on`}
+          title="Say what it is working on"
+          onClick={(e) => {
+            e.stopPropagation()
+            onPin(ws)
+          }}
+        />
+      </div>
+      {(ws.claims.length > 0 || ws.subagents.length > 0) && (
+        <div className="wm-agent-more">
+          {ws.subagents.map((a, i) => (
+            <div key={i} className="wm-sub xs">
+              <span className="dot working" />
+              <span className="truncate">{a.description || a.detail || 'An agent'}</span>
+              {a.detail && a.description && <span className="muted truncate">{a.detail}</span>}
+            </div>
+          ))}
+          {ws.claims.slice(0, 2).map((c) => (
+            <div key={c.pattern} className="wm-sub xs" title={c.note}>
+              <span className="chip lavender">Claims</span>
+              <span className="mono truncate">{c.pattern}</span>
+              {c.note && <span className="muted truncate grow">{c.note}</span>}
+            </div>
+          ))}
+          {ws.claims.length > 2 && <div className="wm-sub xs muted">and {plural(ws.claims.length - 2, 'older claim')}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PinDialog({ ws, name, map, onClose, onSaved }: { ws: WorkSession; name: string; map: WorkMap; onClose: () => void; onSaved: (m: WorkMap) => void }) {
+  const [plan, setPlan] = useState(ws.link?.plan || '')
+  const [task, setTask] = useState(ws.link?.task || '')
+  const [busy, setBusy] = useState(false)
+  const tasks = map.plans.find((p) => p.file === plan)?.tasks || []
+  const run = async (fn: () => Promise<WorkMap>) => {
+    setBusy(true)
+    try {
+      onSaved(await fn())
+      onClose()
+    } catch (e: any) {
+      toast({ kind: 'error', title: 'That was not saved', body: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = () => run(() => api.put<WorkMap>('/api/projects/workmap/pin', { root: map.root, sessionId: ws.id, plan: plan || null, task: plan && task ? task : null }))
+  const unpin = () => run(() => api.del<WorkMap>(`/api/projects/workmap/pin${q({ root: map.root, sessionId: ws.id })}`))
+  return (
+    <Modal
+      title={`What is ${name} working on?`}
+      sub="Central guesses this from the session's branch, the files it changes and the plan files it reads. What you say here is kept instead."
+      onClose={onClose}
+      footer={
+        <>
+          {ws.pinned && (
+            <Button variant="quiet" onClick={unpin} disabled={busy}>
+              Stop pinning
+            </Button>
+          )}
+          <span className="spacer" />
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={save} busy={busy}>
+            Pin
+          </Button>
+        </>
+      }
+    >
+      <Field label="Plan">
+        <select
+          className="input"
+          value={plan}
+          onChange={(e) => {
+            setPlan(e.target.value)
+            setTask('')
+          }}
+          aria-label="Plan"
+        >
+          <option value="">Not on a plan</option>
+          {map.plans.map((p) => (
+            <option key={p.file} value={p.file}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {plan && (
+        <Field label="Task">
+          <select className="input" value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task">
+            <option value="">Not known</option>
+            {tasks.map((t) => (
+              <option key={t.id} value={t.id}>
+                Task {t.id}: {t.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </Modal>
+  )
+}
+
+function Tasks({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.ReactNode }) {
+  return (
+    <div className="wm-tasks">
+      {plan.sessions.length > 0 && (
+        <div className="wm-task">
+          <div className="wm-task-head">
+            <span className="wm-mark none" />
+            <span className="muted">On this plan; which task is not known</span>
+          </div>
+          {rows(plan.sessions)}
+        </div>
+      )}
+      {plan.tasks.map((t) => (
+        <div key={t.id + t.line} className={`wm-task ${t.state}`} data-task={t.id}>
+          <div className="wm-task-head">
+            <Mark task={t} />
+            <span className="wm-task-id num">{/^L\d+$/.test(t.id) ? 'Task' : `Task ${t.id}`}</span>
+            <span className="wm-task-title truncate" title={t.title}>
+              <InlineMd text={t.title} />
+            </span>
+            {t.state === 'looks_done' && <span className="xs muted wm-state">looks done</span>}
+            {t.state === 'partly' && <span className="xs muted wm-state">partly there</span>}
+          </div>
+          {t.sessions.length > 0 && rows(t.sessions)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const settled = (p: MapPlan) => p.tasks.filter((t) => t.state === 'done' || t.state === 'looks_done').length
+const fileName = (p: MapPlan) => p.file.split('/').pop() || p.file
+
+function PlanPanel({ plan, rows }: { plan: MapPlan; rows: (ids: string[]) => React.ReactNode }) {
+  return (
+    <section className="panel wm-plan" data-plan={fileName(plan)}>
+      <header className="panel-head">
+        <h3 className="panel-title wm-plan-title">
+          <span className="truncate">{plan.title}</span>
+        </h3>
+        <span className="xs muted num wm-nowrap">
+          {settled(plan)} of {plural(plan.tasks.length, 'task')} done or looking done
+        </span>
+      </header>
+      <div className="xs muted mono truncate wm-plan-file" title={plan.where.length > 1 ? `In ${plan.where.length} checkouts` : plan.file}>
+        {fileName(plan)}
+      </div>
+      <Tasks plan={plan} rows={rows} />
+    </section>
+  )
+}
+
+function OtherPlans({ plans, rows }: { plans: MapPlan[]; rows: (ids: string[]) => React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState<string | null>(null)
+  if (!plans.length) return null
+  return (
+    <section className="panel wm-others">
+      <button type="button" className="wm-others-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={14} className={open ? 'wm-open' : ''} />
+        <span className="panel-title">
+          Other plans <span className="sub">{plans.length}</span>
+        </span>
+        <span className="xs muted">nobody is on these now</span>
+      </button>
+      {open &&
+        plans.map((p) => (
+          <div key={p.file} className="wm-other">
+            <button type="button" className="wm-other-head" aria-expanded={shown === p.file} onClick={() => setShown(shown === p.file ? null : p.file)}>
+              <ChevronRight size={13} className={shown === p.file ? 'wm-open' : ''} />
+              <span className="truncate grow">{p.title}</span>
+              <span className="xs muted num wm-nowrap">
+                {settled(p)} of {p.tasks.length}
+              </span>
+            </button>
+            {shown === p.file && <Tasks plan={p} rows={rows} />}
+          </div>
+        ))}
+    </section>
+  )
+}
+
+function Nudge({ map, onSaved }: { map: WorkMap; onSaved: (m: WorkMap) => void }) {
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    setBusy(true)
+    try {
+      onSaved(await api.post<WorkMap>('/api/projects/workmap/nudge', { root: map.root }))
+      toast({ kind: 'success', title: 'Added to CLAUDE.md', body: 'New sessions will name the plan task in each commit.' })
+    } catch (e: any) {
+      toast({ kind: 'error', title: 'CLAUDE.md was not changed', body: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="wm-nudge small">
+      <span className="grow">
+        Which task a session is on is a guess. Ask agents to name the task in each commit (<code>Plan: &lt;file&gt; Task &lt;n&gt;</code>) and it is exact.
+      </span>
+      <Button size="sm" onClick={add} busy={busy}>
+        Add to CLAUDE.md
+      </Button>
+    </div>
+  )
+}
+
+function Classic({ sessions }: { sessions: Session[] }) {
+  return (
+    <div className="list">
+      {sessions.map((s) => (
+        <div key={s.id} className="list-item pj-sess" onClick={() => openSession(s)}>
+          <StateDot state={s.running ? s.state : 'ended'} title={s.stateLabel} />
+          <div className="grow">
+            <div className="truncate">{s.name}</div>
+            <div className="xs muted truncate">{[s.running ? s.stateLabel : 'Ended', s.profile || s.account, ago(s.updatedAt)].filter(Boolean).join(' · ')}</div>
+          </div>
+          <Button size="sm" variant={s.running ? 'default' : 'quiet'}>
+            {s.running ? 'Open' : 'Resume'}
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** fallback: the project's sessions as the project detail lists them, for a server that has no work map yet. */
+export function WorkMapView({ root, fallback, onNewSession }: { root: string; fallback: Session[]; onNewSession: () => void }) {
+  const { map, missing, setMap } = useWorkMap(root)
+  const all = useStore((s) => s.status?.sessions)
+  const [pinning, setPinning] = useState<WorkSession | null>(null)
+  const byId = useMemo(() => new Map((all || []).map((s) => [s.id, s])), [all])
+  const wsById = useMemo(() => new Map((map?.sessions || []).map((s) => [s.id, s])), [map])
+
+  const rows = (ids: string[]) => {
+    const list = ids
+      .map((id) => wsById.get(id))
+      .filter((x): x is WorkSession => !!x)
+      .sort((a, b) => {
+        const sa = byId.get(a.id)
+        const sb = byId.get(b.id)
+        return ORDER[a.live && sa ? sa.state : 'ended'] - ORDER[b.live && sb ? sb.state : 'ended'] || (Date.parse(sb?.updatedAt || '') || 0) - (Date.parse(sa?.updatedAt || '') || 0)
+      })
+    return (
+      <div className="wm-agents">
+        {list.map((ws) => (
+          <AgentRow key={ws.id} ws={ws} s={byId.get(ws.id)} root={root} onPin={setPinning} />
+        ))}
+      </div>
+    )
+  }
+
+  const running = map ? map.sessions.filter((s) => s.live).length : fallback.filter((s) => s.running).length
+  const head = (
+    <header className="wm-head">
+      <h3 className="panel-title">
+        Working here <span className="sub">{running ? `${running} running` : ''}</span>
+      </h3>
+      {map?.pending && (
+        <span className="xs muted row" style={{ gap: 6 }}>
+          <Spinner size={12} /> Reading transcripts…
+        </span>
+      )}
+      <span className="spacer" />
+      <Button size="sm" variant="quiet" icon={<Plus size={14} />} onClick={onNewSession}>
+        New session
+      </Button>
+    </header>
+  )
+  const nobody = (
+    <div className="pj-quiet-empty">
+      No recent sessions here.{' '}
+      <button type="button" className="pj-link" onClick={onNewSession}>
+        Start one
+      </button>
+    </div>
+  )
+
+  if (missing || !map) {
+    return (
+      <section className="panel wm-classic">
+        {head}
+        {!missing && !map ? (
+          <div className="pj-quiet-empty">
+            <Spinner size={14} /> Reading the plans…
+          </div>
+        ) : fallback.length ? (
+          <Classic sessions={fallback} />
+        ) : (
+          nobody
+        )}
+      </section>
+    )
+  }
+
+  const active = map.plans.filter((p) => p.active)
+  const others = map.plans.filter((p) => !p.active)
+  const guessed = map.sessions.some((s) => s.link && !s.pinned && (s.link.task ? s.link.taskConfidence : s.link.confidence) === 'likely')
+  return (
+    <div className="col wm" style={{ gap: 16, minWidth: 0 }}>
+      <section className="panel wm-top">
+        {head}
+        <Overlaps root={root} />
+        {!map.sessions.length && nobody}
+        {map.nudge && active.length > 0 && guessed && <Nudge map={map} onSaved={setMap} />}
+      </section>
+      {active.map((p) => (
+        <PlanPanel key={p.file} plan={p} rows={rows} />
+      ))}
+      {map.unplanned.length > 0 && (
+        <section className="panel wm-unplanned">
+          <header className="panel-head">
+            <h3 className="panel-title">
+              Not on a plan <span className="sub">{map.unplanned.reduce((n, g) => n + g.sessions.length, 0)}</span>
+            </h3>
+          </header>
+          {map.unplanned.map((g) => (
+            <div key={g.key} className="wm-group" data-group={g.title}>
+              {(g.title || g.label) && (
+                <div className="wm-group-head">
+                  {g.title && <span className={`chip ${g.kind === 'ticket' ? 'accent' : ''}`}>{g.title}</span>}
+                  {g.label && (
+                    <span className="xs muted truncate" title={g.label}>
+                      {g.label}
+                    </span>
+                  )}
+                </div>
+              )}
+              {rows(g.sessions)}
+            </div>
+          ))}
+        </section>
+      )}
+      <OtherPlans plans={others} rows={rows} />
+      <Notes root={root} />
+      {pinning && <PinDialog ws={pinning} name={byId.get(pinning.id)?.name || 'this session'} map={map} onClose={() => setPinning(null)} onSaved={setMap} />}
+    </div>
+  )
+}

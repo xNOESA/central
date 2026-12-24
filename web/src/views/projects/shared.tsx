@@ -100,6 +100,67 @@ export interface Board {
   updatedAt: string | null
 }
 
+// ---------- the work map (server/workmap.ts) ----------
+
+export type TaskState = 'done' | 'in_progress' | 'looks_done' | 'partly' | 'untouched'
+export type Confidence = 'exact' | 'confident' | 'likely'
+export interface Evidence {
+  kind: 'pin' | 'trailer' | 'named' | 'branch' | 'files' | 'exists' | 'commit'
+  text: string
+}
+export interface MapTask {
+  id: string
+  title: string
+  line: number
+  state: TaskState
+  evidence: Evidence[]
+  sessions: string[]
+}
+export interface MapPlan {
+  file: string
+  slug: string
+  title: string
+  active: boolean
+  tasks: MapTask[]
+  sessions: string[]
+  where: string[]
+}
+export interface WorkLink {
+  plan: string
+  task: string | null
+  confidence: Confidence
+  taskConfidence: Confidence | null
+  evidence: Evidence[]
+}
+export interface WorkSession {
+  id: string
+  live: boolean
+  checkout: string
+  branch: string
+  link: WorkLink | null
+  pinned: boolean
+  lastChange: { rel: string; at: string | null } | null
+  lastPrompt: string
+  claims: { pattern: string; note: string }[]
+  subagents: { description: string; detail: string }[]
+}
+export interface UnplannedGroup {
+  key: string
+  kind: 'ticket' | 'branch' | 'none'
+  title: string
+  label: string
+  sessions: string[]
+}
+export interface WorkMap {
+  root: string
+  plans: MapPlan[]
+  sessions: WorkSession[]
+  unplanned: UnplannedGroup[]
+  nudge: boolean
+  pending: boolean
+  computedAt: number
+}
+
 export const projectHref = (root: string) => `/projects/${encodeURIComponent(root)}`
 
 /** Live sessions whose project is this root. */

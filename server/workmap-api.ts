@@ -1,14 +1,15 @@
 // The work map over HTTP: a project's map, and the pins that correct it.
 // The map is cached briefly and built once at a time per project; while a
 // transcript is still being read it says so and is rebuilt sooner.
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Express } from 'express'
 import { DATA_DIR } from './config.ts'
 import { overview } from './coord.ts'
 import { lastPrompt } from './last-prompt.ts'
 import { projectPlanFile, projectSessions, rootFrom } from './projects.ts'
-import { hash, readJSON, writeJSON } from './util.ts'
-import { type Pin, type WorkMap, buildWorkMap, checkPin } from './workmap.ts'
+import { backup, hash, readJSON, writeFileAtomic, writeJSON } from './util.ts'
+import { type Pin, type WorkMap, NUDGE_LINE, NUDGE_MARK, buildWorkMap, checkPin } from './workmap.ts'
 
 const TTL = 10_000
 const TTL_PENDING = 1500
@@ -88,11 +89,28 @@ export function register(app: Express) {
   })
 
   app.delete('/api/projects/workmap/pin', async (req, res) => {
-    const root = await rootFrom(req, res)
+    const root = await rootFrom(req, res, 'query')
     if (!root) return
     const pins = readPins(root)
-    delete pins[String(req.body?.sessionId || '')]
+    delete pins[String(req.query.sessionId || '')]
     writeJSON(pinsFile(root), { pins })
+    res.json(await workMap(root, true))
+  })
+
+  // Ask agents, in the project's CLAUDE.md, to name the plan task in each commit.
+  app.post('/api/projects/workmap/nudge', async (req, res) => {
+    const root = await rootFrom(req, res)
+    if (!root) return
+    const file = join(root, 'CLAUDE.md')
+    let text = ''
+    try {
+      if (existsSync(file)) text = readFileSync(file, 'utf8')
+    } catch (e: any) {
+      return res.status(500).json({ error: `CLAUDE.md could not be read: ${e.message}` })
+    }
+    if (text.includes(NUDGE_MARK)) return res.status(409).json({ error: 'CLAUDE.md already asks for it.' })
+    backup(file)
+    writeFileAtomic(file, text ? `${text.replace(/\n*$/, '')}\n\n${NUDGE_LINE}\n` : `${NUDGE_LINE}\n`)
     res.json(await workMap(root, true))
   })
 }
