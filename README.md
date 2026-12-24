@@ -84,13 +84,37 @@ old. The GitHub CLI is optional and used for pull requests.
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent
   with one click, a toggleable plan checklist, and its `cs` settings.
-  **Working here now** shows each live session's recently edited files (with
-  branch), its claims and notes, and flags files that more than one session
-  is changing; Today lists those overlaps across all projects. The data comes
-  from `cs coord overview` (see "Sessions working in the same repository" in
-  the claude-sessions README).
+  The **Overview** shows who is on what, against the plan. Each plan a session
+  is working from (the files in `docs/superpowers/plans`, in the main checkout
+  and every worktree) lists its tasks as done (every step ticked), looks done
+  (git shows the files it makes, or a commit names it), in progress, partly
+  there or not started, with the sessions on each task beneath it: their
+  state, branch, the file they last changed and what they were last asked.
+  Sessions that follow no plan are grouped by the ticket their branch or
+  claims name, else by branch; plans nobody is on are collapsed below. A
+  session that ended in the last day stays where it was, dimmed.
+
+  None of this is asked of the agents or of a model: it is read from the plan
+  files, git and the sessions' transcripts (the plan files a session opened,
+  the files it changed, its branch). So a link can be a guess. A guess is
+  marked *likely* and shows its reasons on hover or keyboard focus, and the
+  ⋯ button on a session pins it to a plan, a task or to no plan. Which *task*
+  a session is on rests on which files it changed, and is exact only when
+  commits say so: one button adds a line to the project's CLAUDE.md asking
+  agents to end each commit message with `Plan: <file> Task <n>`. What it
+  cannot see: a task that only modifies files has nothing to show it is done
+  until a commit names it, and a session's subagents are listed only once its
+  turn has ended. `node scripts/workmap-print.mjs <project folder>` prints the
+  same map as text.
+
+  Files that more than one session is changing are flagged at the top, and
+  Today lists those overlaps across all projects; that, the claims and the
+  notes between sessions come from `cs coord overview` (see "Sessions working
+  in the same repository" in the claude-sessions README).
 
   ![A project's overview: its sessions, recent commits, who is working there now, changed files, pull requests and branches](docs/images/project-detail.jpg)
+
+  (The picture is from before the Overview showed plans.)
 - **Context**: every file Claude loads for global or project scope:
   CLAUDE.md files and their `@imports`, rules, memory, agents, commands,
   skills and settings. An always-loaded token budget, an editor with preview,
