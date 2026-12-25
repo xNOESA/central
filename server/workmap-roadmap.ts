@@ -3,7 +3,8 @@
 // a Markdown file with a "Week by week" section holding a table (Week |
 // Work | Done when); a week's brief is the file week-<n>.md beside it, with
 // a "Tasks" section of numbered tasks. Both are read from the default
-// branch, where merged plans are. scripts/workmap-roadmap-test.mjs checks it.
+// branch, where merged plans are. A task with a ticked checkbox
+// ("1. [x] …") is done, and so is a week whose Status cell says so. scripts/workmap-roadmap-test.mjs checks it.
 import { dirname, join } from 'node:path'
 import { commitOf, git } from './workmap-git.ts'
 import { idsIn } from './workmap-plans.ts'
@@ -17,6 +18,8 @@ export interface BriefTask {
   branches: string[]
   /** Its text, for the criteria it names. */
   text: string
+  /** Its checkbox, when it has one: "1. [x] …" is ticked. */
+  ticked?: boolean
 }
 
 export interface RoadRow {
@@ -27,6 +30,8 @@ export interface RoadRow {
   work: string
   doneWhen: string
   ids: string[]
+  /** Its Status cell says it is done, when the table has that column. */
+  done: boolean
   /** The brief's file, when the week has one. */
   brief: string | null
   tasks: BriefTask[]
@@ -44,6 +49,7 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const SECTION = /^(week by week|sprint by sprint|schedule|milestones)\b/i
 const UNIT = /^(week|sprint|milestone|iteration)s?$/i
 const TASKS = /^tasks\b/i
+const FINISHED = /^(\[x\]|✅|✓|☑|✔)|^(done|complete|completed|finished|merged|shipped|closed)\b/i
 
 const cells = (line: string) =>
   line
@@ -91,8 +97,9 @@ export function parseRoadmap(file: string, text: string): RoadDoc | null {
     }
     if (c.every((x) => /^:?-+:?$/.test(x))) continue
     const done = head.findIndex((x) => /done/i.test(x))
+    const status = head.findIndex((x) => /^(status|state)$/i.test(x))
     const label = c[0].replace(/[*_`]/g, '')
-    rows.push({ label, numbers: numbersOf(label), work: c[1] || '', doneWhen: (done > 1 ? c[done] : c[2]) || '', ids: [...new Set(idsIn(c[1] || ''))], brief: null, tasks: [] })
+    rows.push({ label, numbers: numbersOf(label), work: c[1] || '', doneWhen: (done > 1 ? c[done] : status === 2 ? '' : c[2]) || '', done: status > 0 && FINISHED.test((c[status] || '').replace(/[*_`~]/g, '').trim()), ids: [...new Set(idsIn(c[1] || ''))], brief: null, tasks: [] })
   }
   return rows.length ? { file, title: title || file, unit, rows } : null
 }
@@ -102,7 +109,7 @@ export function parseBrief(text: string): BriefTask[] {
   const out: BriefTask[] = []
   let inside = false
   let level = 0
-  let item: { id: string; lines: string[] } | null = null
+  let item: { id: string; lines: string[]; ticked?: boolean } | null = null
   const close = () => {
     if (!item) return
     const body = item.lines.join('\n')
@@ -114,6 +121,7 @@ export function parseBrief(text: string): BriefTask[] {
       ids: [...new Set(idsIn(body))],
       branches: [...new Set([...body.matchAll(/\bbranch(?:es)?:?\s+`([^`\s]+)`/gi)].map((m) => m[1]))],
       text: body,
+      ...(item.ticked === undefined ? {} : { ticked: item.ticked }),
     })
     item = null
   }
@@ -131,10 +139,10 @@ export function parseBrief(text: string): BriefTask[] {
       continue
     }
     if (!inside) continue
-    const m = /^(\d+)[.)]\s+(.*)$/.exec(raw)
+    const m = /^(\d+)[.)]\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(raw)
     if (m && !out.some((t) => t.id === m[1])) {
       close()
-      item = { id: m[1], lines: [m[2]] }
+      item = { id: m[1], lines: [m[3]], ...(m[2] === undefined ? {} : { ticked: m[2] !== ' ' }) }
     } else if (item) item.lines.push(raw.trim())
   }
   close()

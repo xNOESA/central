@@ -381,13 +381,15 @@ const isSettled = (s: TaskState) => s === 'done' || s === 'looks_done'
 /** All done, some done, or nothing yet. */
 function rollUp(states: TaskState[]): TaskState {
   if (!states.length) return 'untouched'
+  if (states.every((s) => s === 'done')) return 'done'
   if (states.every(isSettled)) return 'looks_done'
   if (states.includes('in_progress')) return 'in_progress'
   return states.some((s) => s !== 'untouched') ? 'partly' : 'untouched'
 }
 
 /**
- * The roadmap with states. A brief's task looks done when the branch it
+ * The roadmap with states. A brief's task is done when its checkbox is
+ * ticked, and a week when its Status cell says so. A task looks done when the branch it
  * names is merged, or when every criterion it names looks done; a session is
  * on the task whose branch it is on. A week without a brief goes by the
  * criteria of the specs it names.
@@ -409,7 +411,10 @@ function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], s
         const cited = (about ? mentionsIn(t.text, (x) => byRef.has(x), about, 4) : [])
           .map((m) => ({ ...m, task: byRef.get(m.ref)!.tasks.find((k) => k.id === m.n) }))
           .filter((m) => m.task)
-        if (t.branches.length && merged.length === t.branches.length) {
+        if (t.ticked) {
+          state = 'done'
+          evidence.push({ kind: 'exists', text: 'Ticked in the brief' })
+        } else if (t.branches.length && merged.length === t.branches.length) {
           state = 'looks_done'
           evidence.push({ kind: 'commit', text: `Its branch is merged into ${repo.base}: ${merged.join(', ')}` })
         } else {
@@ -422,12 +427,12 @@ function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], s
         if (cited.length) {
           const ok = cited.filter((m) => isSettled(m.task!.state))
           evidence.push({ kind: 'exists', text: `${ok.length} of the ${cited.length} criteria it names look done (${cited.slice(0, 6).map((m) => `${m.ref} ${m.n}`).join(', ')}${cited.length > 6 ? '…' : ''})` })
-          if (state !== 'looks_done') state = ok.length === cited.length ? 'looks_done' : ok.length || cited.some((m) => m.task!.state !== 'untouched') ? 'partly' : state
+          if (!isSettled(state)) state = ok.length === cited.length ? 'looks_done' : ok.length || cited.some((m) => m.task!.state !== 'untouched') ? 'partly' : state
         }
         // In a checkout several sessions share, the branch is not each one's own.
         const on = sessions.filter((s) => !placed.has(s.id) && !!s.branch && own(s.id) && t.branches.includes(s.branch))
         for (const s of on) placed.add(s.id)
-        if (on.some((s) => s.live) && state !== 'looks_done') state = 'in_progress'
+        if (on.some((s) => s.live) && !isSettled(state)) state = 'in_progress'
         return { id: t.id, title: t.title, state, evidence, sessions: on.map((s) => s.id) }
       })
       const specs = row.ids
@@ -437,7 +442,7 @@ function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], s
           return { ref: id, file: p.file, title: p.title, status: p.status, settled: p.tasks.filter((t) => isSettled(t.state)).length, total: p.tasks.length }
         })
       const criteria = row.ids.flatMap((id) => byRef.get(id)?.tasks.map((t) => (t.state === 'in_progress' ? 'partly' : t.state)) || [])
-      out[d].rows[r] = { label: row.label, work: row.work, doneWhen: row.doneWhen, state: tasks.length ? rollUp(tasks.map((t) => t.state)) : rollUp(criteria), current: false, brief: row.brief, tasks, specs, sessions: [] }
+      out[d].rows[r] = { label: row.label, work: row.work, doneWhen: row.doneWhen, state: row.done ? 'done' : tasks.length ? rollUp(tasks.map((t) => t.state)) : rollUp(criteria), current: false, brief: row.brief, tasks, specs, sessions: [] }
     }
   }
   // Where the work has reached: the last week with a brief, else the first not yet done.

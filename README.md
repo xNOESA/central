@@ -131,7 +131,9 @@ old. The GitHub CLI is optional and used for pull requests.
   whose branch it is on, else under the week that builds its spec. The week
   marked *now* is the last one with a brief. Each session also shows its last
   commit. A task that names no branch and no criterion has nothing to go on
-  and reads as not started, so a week of such tasks never reads as done.
+  and reads as not started, so say it outright: a task with a ticked
+  checkbox (`1. [x] …`) is *done*, and so is a week whose row says so in a
+  "Status" column ("Done", "Merged", "✅").
 
   Files that more than one session is changing are flagged at the top, and
   Today lists those overlaps across all projects; that, the claims and the

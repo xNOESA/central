@@ -71,6 +71,12 @@ is('a row of two weeks covers both', road.rows[2].numbers, [3, 4])
 is('no week-by-week table: not a roadmap', parseRoadmap('README.md', '# Notes\n\n| Week | Work |\n| --- | --- |\n| 1 | x |\n'), null)
 const brief = parseBrief(BRIEF1)
 is('a brief: its numbered tasks, by their bold lead', brief.map((t) => [t.id, t.title]), [['1', 'Deny by default'], ['2', 'Budgets'], ['3', 'Something with nothing to go on']])
+is('no checkbox: neither ticked nor open', brief.map((t) => t.ticked), [undefined, undefined, undefined])
+const boxed = parseBrief('## Tasks\n\n1. [x] **Done thing.** Branch `a`.\n2. [ ] **[careful] Open thing.**\n3) [X] Plain done thing. More.\n')
+is('a checkbox on a task: ticked or open, and not part of its title', boxed.map((t) => [t.title, t.ticked]), [['Done thing', true], ['Open thing', false], ['Plain done thing', true]])
+const withStatus = parseRoadmap('p.md', '## Schedule\n\n| Sprint | Work | Status | Done when |\n| --- | --- | --- | --- |\n| 1 | A | Done | it works |\n| 2 | B | ✅ merged | x |\n| 3 | C | In progress | y |\n| 4 | D | | z |\n')
+is('a Status column: which rows say they are done', withStatus.rows.map((r) => [r.done, r.doneWhen]), [[true, 'it works'], [true, 'x'], [false, 'y'], [false, 'z']])
+is('no Status column: no row is done by it', road.rows.map((r) => r.done), [false, false, false])
 is('a task: the branch it names, the ids it names', [brief[0].branches, brief[1].branches, brief[1].ids, brief[2].branches], [['ex-001-deny'], ['ex-001-budgets'], ['EX-001', 'EX-002'], []])
 
 // ---------- a repository ----------
@@ -131,6 +137,17 @@ is('a session nothing ties to the roadmap is on none of it', rows.flatMap((r) =>
 map = await build({ claims: { elsewhere: [{ pattern: 'specs/**', note: 'EX-002 tidy-up' }] } })
 rows = map.roadmaps[0].rows
 is('a session on a spec is under the week that builds it', rows.map((r) => r.sessions), [[], ['elsewhere'], []])
+
+// What the documents say outright: a ticked task, a week whose Status says done.
+put(root, 'docs/plan/week-1.md', BRIEF1.replace('3. **Something', '3. [x] **Something').replace('2. **[careful]', '2. [ ] **[careful]'))
+put(root, 'docs/plan/week-2.md', BRIEF2.replace('1. **Rate', '1. [x] **Rate'))
+put(root, 'docs/plan/phase-1-plan.md', PHASE.replace('| Week | Work | Done when |\n| --- | --- | --- |', '| Week | Work | Done when | Status |\n| --- | --- | --- | --- |').replace('The tidy-up is merged |', 'The tidy-up is merged | Done |').replace("EX-001's criteria pass |", "EX-001's criteria pass | |").replace('over the cap is refused |', 'over the cap is refused | |'))
+git(root, 'add', '.')
+git(root, 'commit', '-q', '-m', 'Plans: tick what is finished')
+map = await build({})
+rows = map.roadmaps[0].rows
+is('a ticked task is done, and says why; an open box changes nothing', rows[0].tasks.map((t) => [t.state, t.evidence.at(0)?.text]), [['looks_done', 'Its branch is merged into main: ex-001-deny'], ['in_progress', 'Branch ex-001-budgets exists and is not merged'], ['done', 'Ticked in the brief']])
+is('a week of ticked tasks is done; so is a week whose Status says so', rows.map((r) => r.state), ['in_progress', 'done', 'done'])
 
 console.log(failures ? `\n${failures} failed` : '\nall ok')
 process.exit(failures ? 1 : 0)
