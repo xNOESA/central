@@ -182,7 +182,49 @@ export interface MapRoad {
   unit: string
   rows: RoadRow[]
 }
+export interface StatusItem {
+  id: string
+  title: string
+  group: string
+  status: string
+  fraction: number
+  weight: number
+  when: string
+  ref: string
+  plan: string | null
+  parts: { settled: number; total: number } | null
+  sessions: string[]
+  decisions: string[]
+}
+export interface StatusDecision {
+  id: string
+  title: string
+  status: string
+  priority: string
+  neededBy: string
+  detail: string
+  kind: string
+  items: string[]
+}
+export interface StatusMetric {
+  title: string
+  kind: 'weight' | 'count' | 'time'
+  percent: number
+  done: number
+  total: number
+  unit: string
+}
+/** The project's own status, from its .central/status.json. */
+export interface ProjectStatus {
+  file: string
+  title: string
+  metrics: StatusMetric[]
+  groups: { name: string; percent: number; items: StatusItem[] }[]
+  decisions: StatusDecision[]
+  problems: string[]
+}
 export interface WorkMap {
+  status?: ProjectStatus | null
   roadmaps?: MapRoad[]
   root: string
   plans: MapPlan[]

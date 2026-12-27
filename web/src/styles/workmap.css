@@ -400,3 +400,124 @@
     transition: none;
   }
 }
+
+/* ---------- the project's own status ---------- */
+
+.wm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px 22px;
+  padding: 2px 18px 16px;
+}
+.wm-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.wm-metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--t-sm);
+}
+.wm-metric-num {
+  font-size: var(--t-lg, 1.25rem);
+  font-weight: 600;
+}
+.wm-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.wm-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.wm-group-block {
+  border-top: 1px solid var(--line);
+}
+.wm-group-block > .wm-week-head .wm-task-title {
+  font-weight: 600;
+}
+.wm-group-bar {
+  flex: none;
+  width: 90px;
+}
+.wm-group-pct {
+  min-width: 34px;
+  text-align: right;
+}
+.wm-item-head {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding-left: 34px;
+}
+.wm-item-head:hover,
+.wm-item-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-item-id {
+  min-width: 92px;
+}
+.wm-item-status {
+  flex: none;
+  max-width: 11rem;
+  min-width: 5rem;
+  text-align: right;
+  color: var(--ink-2, inherit);
+}
+.wm-item > .wm-agents {
+  padding-left: 42px;
+}
+.wm-item-body {
+  padding: 2px 0 8px 42px;
+}
+.wm-decision-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 18px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.wm-decision-head:hover,
+.wm-decision-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-decision-body {
+  padding: 0 18px 8px 38px;
+  line-height: 1.5;
+  max-width: 80ch;
+}
+.wm-decision-body p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.wm-problems {
+  margin: 0 18px 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--sunken);
+  line-height: 1.5;
+}
+.wm-detail-head {
+  width: 100%;
+}

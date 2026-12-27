@@ -120,8 +120,39 @@ old. The GitHub CLI is optional and used for pull requests.
   written, not that it passes. `planFolders` in `~/.central-cmd/settings.json`
   lists the folders read (`docs/superpowers/plans` and `specs` unless set).
 
+  A project can say what its status is made of. With a `.central/status.json`
+  in the repository, the Overview starts with the project's own percentages,
+  then its work items by group with the sessions on each; an item opens onto
+  the decisions waiting on it and its spec's criteria. The file names a JSON
+  list of items and says which fields to read, what each status is worth,
+  and which percentages to show:
+
+  ```json
+  {
+    "title": "Delivery",
+    "items": { "file": "plan/rows.json", "group": "phase", "weight": "size", "when": "weeks", "unit": "plan-weeks" },
+    "statuses": { "Not started": 0, "In build": 0.5, "Built": 0.8, "Done": 1 },
+    "metrics": [
+      { "title": "Overall" },
+      { "title": "Demo", "where": { "milestones": "Demo" }, "by": "count" },
+      { "title": "Calendar", "start": "2026-01-05", "end": "2026-06-26" }
+    ],
+    "decisions": { "file": "plan/decisions.json", "open": ["Open", "Waiting"] }
+  }
+  ```
+
+  An item needs an `id`, a `title` and a `status` (other field names can be
+  given). A metric counts the items its `where` picks, by weight or by
+  count, or is the share of days gone between two dates. A decision is
+  shown on the items its title or `blocks` text names. A session is on the
+  item whose spec or plan it is on (the item's id, or its `ref` field), else
+  on the item its branch names. Central reads the default branch's copy of
+  each file, and the working tree's until it is committed there; it never
+  writes them. With a status file, the plan documents and criteria below
+  move under one closed heading.
+
   Where the project's plan documents lay the work out by week, the Overview
-  starts with that: each phase (a Markdown file with a "Week by week" table of
+  shows that: each phase (a Markdown file with a "Week by week" table of
   week, work and "done when") with its weeks, and under a week the numbered
   tasks of its brief (`week-<n>.md` beside the plan, under a "Tasks"
   heading), the specs the week names with their criteria counts, and the

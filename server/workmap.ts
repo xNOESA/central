@@ -28,6 +28,7 @@ import { sessionFacts } from './workmap-sessions.ts'
 import { type RoadDoc, type Roads, readRoadmaps } from './workmap-roadmap.ts'
 import { mentionsIn } from './workmap-plans.ts'
 import { type Trace, key, readTrace } from './workmap-trace.ts'
+import { type ProjectStatus, type StatusItem, readStatus } from './workmap-status.ts'
 
 /**
  * done: every step is ticked. looks_done: git shows its work. in_progress:
@@ -142,6 +143,8 @@ export interface MapRoad {
 
 export interface WorkMap {
   root: string
+  /** The project's own status, when it has a status file. */
+  status: ProjectStatus | null
   /** The phases and their weeks, when the project's plan documents lay them out. */
   roadmaps: MapRoad[]
   plans: MapPlan[]
@@ -464,6 +467,36 @@ function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], s
 }
 
 /**
+ * The status with its sessions. An item is built from the plan or spec its
+ * id or ref names; a session on that plan is on the item, on the first part
+ * not yet finished when several items share it. Failing that, a session is
+ * on the item its own branch names.
+ */
+function placeOnStatus(status: ProjectStatus, plans: MapPlan[], sessions: WorkSession[], own: (id: string) => boolean) {
+  const items = status.groups.flatMap((g) => g.items)
+  const refOf = (p: MapPlan) => p.ref || basename(p.file).replace(/\.md$/i, '')
+  const builds = (i: StatusItem, ref: string) => !!ref && (i.id === ref || i.ref === ref || i.id.startsWith(ref + '.'))
+  for (const i of items) {
+    const plan = plans.find((p) => builds(i, refOf(p)))
+    if (!plan) continue
+    i.plan = plan.file
+    i.parts = { settled: plan.tasks.filter((t) => isSettled(t.state)).length, total: plan.tasks.length }
+  }
+  const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  for (const s of sessions) {
+    const plan = s.link && plans.find((p) => p.file === s.link!.plan)
+    let on = plan ? items.filter((i) => builds(i, refOf(plan))) : []
+    if (!on.length && s.branch && own(s.id)) {
+      const b = '-' + slug(s.branch) + '-'
+      const named = items.filter((i) => b.includes('-' + slug(i.id) + '-'))
+      on = named.filter((i) => !named.some((j) => j !== i && slug(j.id).startsWith(slug(i.id) + '-')))
+    }
+    const item = on.find((i) => i.fraction < 1) || on.at(-1)
+    if (item) item.sessions.push(s.id)
+  }
+}
+
+/**
  * A project's work map. Sessions are those running, or last heard from in
  * the past day; without any, the map is the plans alone.
  */
@@ -532,5 +565,7 @@ export async function buildWorkMap(root: string, opts: MapOptions = {}): Promise
   }
   const roads = repo.cos.length ? await readRoadmaps(root, repo.base) : null
   const roadmaps = roads ? mapRoads(roads.docs, roads, repo, plans, sessions, (id) => own.get(id) !== false) : []
-  return { root, roadmaps, plans, sessions, unplanned, nudge, pending, computedAt: now }
+  const status = repo.cos.length ? await readStatus(root, repo.base, now) : null
+  if (status) placeOnStatus(status, plans, sessions, (id) => own.get(id) !== false)
+  return { root, status, roadmaps, plans, sessions, unplanned, nudge, pending, computedAt: now }
 }

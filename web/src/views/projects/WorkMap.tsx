@@ -11,7 +11,7 @@ import { toast, useStore } from '../../lib/store'
 import type { Session, SessionState } from '../../lib/types'
 import '../../styles/workmap.css'
 import { Notes, Overlaps } from './Coord'
-import { InlineMd, openSession, type Evidence, type MapPlan, type MapRoad, type RoadRow, type TaskState, type WorkMap, type WorkSession } from './shared'
+import { InlineMd, openSession, type Evidence, type MapPlan, type MapRoad, type ProjectStatus, type RoadRow, type StatusDecision, type StatusItem, type TaskState, type WorkMap, type WorkSession } from './shared'
 
 const ORDER: Record<SessionState, number> = { needs_you: 0, working: 1, background: 2, starting: 3, idle: 4, unknown: 5, unmanaged: 6, ended: 7 }
 
@@ -421,6 +421,175 @@ function Roadmap({ road, rows }: { road: MapRoad; rows: (ids: string[]) => React
   )
 }
 
+const num = (n: number) => String(Math.round(n * 10) / 10)
+
+function Bar({ percent }: { percent: number }) {
+  return (
+    <span className="wm-bar" role="img" aria-label={`${percent} percent`}>
+      <span style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
+    </span>
+  )
+}
+
+function DecisionRow({ d }: { d: StatusDecision }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="wm-decision" data-decision={d.id}>
+      <button type="button" className="wm-decision-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={12} className={open ? 'wm-open' : ''} />
+        <span className="wm-task-id num">{d.id}</span>
+        <span className="wm-task-title truncate" title={d.title}>
+          {d.title}
+        </span>
+        {d.kind && <span className="xs muted wm-nowrap">{d.kind}</span>}
+        {d.priority && <span className={`chip ${/^(high|urgent|critical)$/i.test(d.priority) ? 'accent' : ''}`}>{d.priority}</span>}
+      </button>
+      {open && (
+        <div className="xs wm-decision-body">
+          {d.neededBy && (
+            <p>
+              <span className="muted">Needed </span>
+              {d.neededBy}
+            </p>
+          )}
+          {d.detail && <p>{d.detail}</p>}
+          {d.items.length > 0 && <p className="muted">Holds up {d.items.join(', ')}</p>}
+          {!d.neededBy && !d.detail && !d.items.length && <p className="muted">Nothing more is written for it.</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The project's own status: its percentages, then its items with the sessions on each; an item opens onto the decisions waiting on it. */
+function StatusPanel({ status, rows, onPlan }: { status: ProjectStatus; rows: (ids: string[]) => React.ReactNode; onPlan: (file: string) => void }) {
+  const busy = (i: StatusItem) => i.sessions.length > 0
+  const firstOpen = status.groups.find((g) => g.items.some((i) => i.fraction < 1))?.name
+  const [shown, setShown] = useState<Set<string>>(() => new Set(status.groups.filter((g) => g.items.some(busy) || g.name === firstOpen).map((g) => g.name)))
+  const [item, setItem] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const byId = useMemo(() => new Map(status.decisions.map((d) => [d.id, d])), [status])
+  const flip = (name: string) =>
+    setShown((s) => {
+      const next = new Set(s)
+      if (!next.delete(name)) next.add(name)
+      return next
+    })
+  const working = status.groups.reduce((n, g) => n + g.items.filter(busy).length, 0)
+  return (
+    <section className="panel wm-status-panel" data-status>
+      <header className="panel-head">
+        <h3 className="panel-title">
+          {status.title} <span className="sub">{working ? `${plural(working, 'item')} being worked on` : ''}</span>
+        </h3>
+      </header>
+      {status.problems.length > 0 && (
+        <div className="xs wm-problems" role="status">
+          {status.problems.map((p) => (
+            <div key={p}>
+              {status.file}: {p}
+            </div>
+          ))}
+        </div>
+      )}
+      {status.metrics.length > 0 && (
+        <div className="wm-metrics">
+          {status.metrics.map((m) => (
+            <div key={m.title} className="wm-metric" data-metric={m.title}>
+              <div className="wm-metric-top">
+                <span className="truncate">{m.title}</span>
+                <span className="wm-metric-num num">{m.percent}%</span>
+              </div>
+              <Bar percent={m.percent} />
+              <div className="xs muted num">{m.kind === 'time' ? `day ${m.done} of ${m.total}` : `${num(m.done)} of ${num(m.total)} ${m.unit}`}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {status.decisions.length > 0 && (
+        <div className="wm-group-block">
+          <button type="button" className="wm-week-head" aria-expanded={waiting} onClick={() => setWaiting(!waiting)} data-decisions>
+            <ChevronRight size={13} className={waiting ? 'wm-open' : ''} />
+            <span className="wm-task-title">Waiting on a decision</span>
+            <span className="xs muted num wm-nowrap">{status.decisions.length}</span>
+          </button>
+          {waiting && (
+            <div className="wm-week-body">
+              {status.decisions.map((d) => (
+                <DecisionRow key={d.id} d={d} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {status.groups.map((g) => {
+        const on = shown.has(g.name)
+        const agents = g.items.reduce((n, i) => n + i.sessions.length, 0)
+        return (
+          <div key={g.name} className="wm-group-block" data-status-group={g.name}>
+            <button type="button" className="wm-week-head" aria-expanded={on} onClick={() => flip(g.name)}>
+              <ChevronRight size={13} className={on ? 'wm-open' : ''} />
+              <span className="wm-task-title truncate">{g.name || 'Items'}</span>
+              {agents > 0 && <span className="chip accent">{plural(agents, 'session')}</span>}
+              <span className="wm-group-bar">
+                <Bar percent={g.percent} />
+              </span>
+              <span className="xs muted num wm-nowrap wm-group-pct">{g.percent}%</span>
+            </button>
+            {on &&
+              g.items.map((i) => {
+                const open = item === i.id
+                const state = i.fraction >= 1 ? 'done' : i.sessions.length ? 'in_progress' : i.fraction > 0 ? 'partly' : 'untouched'
+                return (
+                  <div key={i.id} className={`wm-task wm-item ${state}`} data-item={i.id}>
+                    <button type="button" className="wm-task-head wm-item-head" aria-expanded={open} onClick={() => setItem(open ? null : i.id)}>
+                      <span className={`wm-mark ${state}`} aria-hidden>
+                        {state === 'done' && <Check size={10} strokeWidth={3.5} />}
+                      </span>
+                      <span className="wm-task-id num wm-item-id">{i.id}</span>
+                      <span className="wm-task-title truncate" title={i.title}>
+                        {i.title}
+                      </span>
+                      {i.decisions.length > 0 && (
+                        <span className="chip warn" title={`Waiting on ${i.decisions.join(', ')}`}>
+                          {plural(i.decisions.length, 'decision')}
+                        </span>
+                      )}
+                      {i.when && <span className="xs muted num wm-nowrap">{i.when}</span>}
+                      <span className="xs wm-item-status truncate" title={i.status}>
+                        {i.status}
+                      </span>
+                    </button>
+                    {i.sessions.length > 0 && rows(i.sessions)}
+                    {open && (
+                      <div className="wm-item-body">
+                        {i.parts && i.plan && (
+                          <div className="xs wm-donewhen">
+                            <button type="button" className="pj-link" onClick={() => onPlan(i.plan!)}>
+                              {i.plan}
+                            </button>
+                            <span className="muted">
+                              {' '}
+                              · {i.parts.settled} of {i.parts.total} done or looking done
+                            </span>
+                          </div>
+                        )}
+                        {i.decisions.map((id) => byId.get(id)).filter((d): d is StatusDecision => !!d).map((d) => (
+                          <DecisionRow key={d.id} d={d} />
+                        ))}
+                        {!i.decisions.length && !i.sessions.length && !i.parts && <div className="xs muted wm-donewhen">Nobody is on it, and nothing waits on a decision.</div>}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 function OtherPlans({ plans, rows }: { plans: MapPlan[]; rows: (ids: string[]) => React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const [shown, setShown] = useState<string | null>(null)
@@ -501,6 +670,7 @@ export function WorkMapView({ root, fallback, onNewSession }: { root: string; fa
   const { map, missing, setMap } = useWorkMap(root)
   const all = useStore((s) => s.status?.sessions)
   const [pinning, setPinning] = useState<WorkSession | null>(null)
+  const [detail, setDetail] = useState(false)
   const byId = useMemo(() => new Map((all || []).map((s) => [s.id, s])), [all])
   const wsById = useMemo(() => new Map((map?.sessions || []).map((s) => [s.id, s])), [map])
 
@@ -567,6 +737,17 @@ export function WorkMapView({ root, fallback, onNewSession }: { root: string; fa
 
   const active = map.plans.filter((p) => p.active)
   const others = map.plans.filter((p) => !p.active)
+  const status = map.status && (map.status.groups.length || map.status.problems.length) ? map.status : null
+  const documents = (
+    <>
+      {(map.roadmaps || []).map((r) => (
+        <Roadmap key={r.file} road={r} rows={rows} />
+      ))}
+      {active.map((p) => (
+        <PlanPanel key={p.file} plan={p} rows={rows} />
+      ))}
+    </>
+  )
   const guessed = map.sessions.some((s) => s.link && !s.pinned && (s.link.task ? s.link.taskConfidence : s.link.confidence) === 'likely')
   return (
     <div className="col wm" style={{ gap: 16, minWidth: 0 }}>
@@ -576,12 +757,8 @@ export function WorkMapView({ root, fallback, onNewSession }: { root: string; fa
         {!map.sessions.length && nobody}
         {map.nudge && active.length > 0 && guessed && <Nudge map={map} onSaved={setMap} />}
       </section>
-      {(map.roadmaps || []).map((r) => (
-        <Roadmap key={r.file} road={r} rows={rows} />
-      ))}
-      {active.map((p) => (
-        <PlanPanel key={p.file} plan={p} rows={rows} />
-      ))}
+      {status && <StatusPanel status={status} rows={rows} onPlan={() => setDetail(true)} />}
+      {!status && documents}
       {map.unplanned.length > 0 && (
         <section className="panel wm-unplanned">
           <header className="panel-head">
@@ -605,6 +782,17 @@ export function WorkMapView({ root, fallback, onNewSession }: { root: string; fa
             </div>
           ))}
         </section>
+      )}
+      {status && (active.length > 0 || (map.roadmaps || []).length > 0) && (
+        <>
+          <button type="button" className="panel wm-others-head wm-detail-head" aria-expanded={detail} onClick={() => setDetail(!detail)} data-detail>
+            <ChevronRight size={14} className={detail ? 'wm-open' : ''} />
+            <span className="panel-title">Plan documents and criteria</span>
+            <span className="spacer" />
+            <span className="xs muted">what git shows, by week and by spec</span>
+          </button>
+          {detail && documents}
+        </>
       )}
       <OtherPlans plans={others} rows={rows} />
       <Notes root={root} />
