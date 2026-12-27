@@ -55,6 +55,7 @@ st = buildStatus({ items: { file: 'rows.json' } }, [{ id: 'a', status: 'Done' },
 is('no scale: only done counts; no metrics: one, overall, by count', [st.metrics.map((m) => [m.title, m.kind, m.percent]), st.problems], [[['Overall', 'count', 50]], []])
 st = buildStatus({ items: { file: 'rows.json' }, statuses: { done: 1 }, metrics: [{ title: 'None', where: { phase: 'x' } }, { title: 'When', start: '2026-02-01', end: '2026-01-01' }] }, [{ id: 'a', status: 'Odd' }], undefined)
 is('what is wrong is said', st.problems, ['No worth is given for the status "Odd"; it counts as 0', 'The metric "None" matches no item', 'The metric "When" needs a start date and a later end date'])
+is('two items with one id: said', buildStatus({ items: { file: 'rows.json' } }, [{ id: 'a', status: 'Done' }, { id: 'a', status: 'Done' }], undefined).problems, ['More than one item has the id a'])
 is('no items: said too', buildStatus({ items: { file: 'rows.json' } }, { other: 1 }, undefined).problems, ['rows.json has no list of items'])
 
 // ---------- a repository ----------

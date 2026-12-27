@@ -148,7 +148,9 @@ old. The GitHub CLI is optional and used for pull requests.
   item whose spec or plan it is on (the item's id, or its `ref` field), else
   on the item its branch names. Central reads the default branch's copy of
   each file, and the working tree's until it is committed there; it never
-  writes them. With a status file, the plan documents and criteria below
+  writes them. [docs/project-status.md](docs/project-status.md) is the
+  full format, and `node scripts/status-check.mjs <project folder>` checks a
+  project against it. With a status file, the plan documents and criteria below
   move under one closed heading.
 
   Where the project's plan documents lay the work out by week, the Overview

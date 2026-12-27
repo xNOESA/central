@@ -161,6 +161,8 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     const id = text(at(raw, field.id)) || String(i + 1)
     return { raw, item: { id, title: text(at(raw, field.title)) || id, group: text(at(raw, field.group)), status, fraction, weight: Number.isFinite(w) && w >= 0 ? w : 0, when: text(at(raw, f.when)), ref: text(at(raw, f.ref)), plan: null, parts: null, sessions: [], decisions: [] } }
   })
+  const twice = [...new Set(items.map((x) => x.item.id).filter((id, i, all) => all.indexOf(id) !== i))]
+  if (twice.length) problems.push(`More than one item has the id ${twice.slice(0, 6).join(', ')}`)
   if (unknown.size) problems.push(`No worth is given for the status ${[...unknown].slice(0, 6).map((s) => `"${s}"`).join(', ')}; it counts as 0`)
 
   const sum = (list: StatusItem[], weighted: boolean) => {
