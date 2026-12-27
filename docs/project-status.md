@@ -113,6 +113,24 @@ Nothing is declared for this; Central works it out, in this order:
 So for sessions to land well: give each session its own worktree, name the
 branch after the item, and keep the item ids the same as the spec ids.
 
+## The board
+
+The project's Board shows the same items as cards, in a column for each
+status: the statuses in the order the status file lists them, then any
+other status an item has. A card shows its item's id, title, "when", the
+sessions on it and how many decisions wait on it. The hand-made cards stay
+under "Your cards".
+
+- **Start** on a card starts an agent on the item, asked to work on a
+  branch named after it, so that it lands on the card.
+- **Moving a card** to another column does not edit anything itself.
+  Central shows what it will ask, and on your say-so starts an agent in
+  the project asked to set that item's status in the items file and get the
+  change to the default branch by the project's own rules. The card moves
+  when the change is merged; until then it says an agent was asked.
+
+So list the statuses in `statuses` in the order work moves through them.
+
 ## What the project keeps up
 
 - An item's `status` is changed in the items file, in the same pull

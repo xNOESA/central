@@ -83,7 +83,9 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Projects**: every repo in your project folders, with git state, plan
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent
-  with one click, a toggleable plan checklist, and its `cs` settings.
+  with one click (with a status file, described below, the board shows the
+  project's work items in a column for each status, and moving a card starts
+  an agent that changes the status in the project's items file), a toggleable plan checklist, and its `cs` settings.
   The **Overview** shows who is on what, against the plan. Each plan a session
   is working from (the files in `docs/superpowers/plans`, in the main checkout
   and every worktree) lists its tasks as done (every step ticked), looks done

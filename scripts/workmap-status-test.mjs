@@ -42,6 +42,8 @@ const DECISIONS = [
 let st = buildStatus(CONFIG, ROWS, DECISIONS, Date.parse('2026-01-04T12:00:00Z'))
 is('items in their groups, in the file\'s order', st.groups.map((g) => [g.name, g.items.map((i) => i.id)]), [['Phase 1', ['EX-001', 'EX-002']], ['Phase 2', ['EX-003.A', 'EX-003.B']]])
 is('what a status is worth, by its first words when it runs on', st.groups.flatMap((g) => g.items.map((i) => i.fraction)), [1, 0.5, 0.8, 0])
+is('the columns of its board: the statuses in the project\'s order, and where each item is filed', [st.columns, st.groups.flatMap((g) => g.items.map((i) => i.column))], [['Not started', 'In build', 'Built', 'Done'], ['Done', 'In build', 'Built', 'Not started']])
+is('what a change of status has to edit', [st.itemsFile, st.fields], ['plan/rows.json', { id: 'id', status: 'status' }])
 is('a metric by weight: everything, and one phase', st.metrics.slice(0, 2).map((m) => [m.title, m.kind, m.done, m.total, m.percent, m.unit]), [['Everything', 'weight', 3.8, 10, 38, 'plan-weeks'], ['Phase 1', 'weight', 3, 4, 75, 'plan-weeks']])
 is('a metric by count, over the items a field picks', [st.metrics[2].title, st.metrics[2].kind, st.metrics[2].done, st.metrics[2].total, st.metrics[2].percent, st.metrics[2].unit], ['Demo', 'count', 1.5, 2, 75, 'items'])
 is('a metric by dates', [st.metrics[3].kind, st.metrics[3].done, st.metrics[3].total, st.metrics[3].percent], ['time', 3, 10, 30])

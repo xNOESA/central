@@ -188,6 +188,7 @@ export interface StatusItem {
   group: string
   status: string
   fraction: number
+  column: string
   weight: number
   when: string
   ref: string
@@ -218,6 +219,9 @@ export interface StatusMetric {
 export interface ProjectStatus {
   file: string
   title: string
+  itemsFile: string
+  fields: { id: string; status: string }
+  columns: string[]
   metrics: StatusMetric[]
   groups: { name: string; percent: number; items: StatusItem[] }[]
   decisions: StatusDecision[]

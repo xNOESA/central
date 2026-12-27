@@ -59,6 +59,8 @@ export interface StatusItem {
   status: string
   /** How far along its status puts it, 0 to 1. */
   fraction: number
+  /** The status it is filed under: the one of the project's statuses its own begins with. */
+  column: string
   weight: number
   when: string
   ref: string
@@ -94,6 +96,11 @@ export interface StatusMetric {
 export interface ProjectStatus {
   file: string
   title: string
+  /** The items file and the fields an item's id and status are in: what a change of status has to edit. */
+  itemsFile: string
+  fields: { id: string; status: string }
+  /** Every status an item can be filed under, in the project's order. */
+  columns: string[]
   metrics: StatusMetric[]
   groups: { name: string; percent: number; items: StatusItem[] }[]
   /** The decisions still waiting, most pressing first. */
@@ -119,15 +126,15 @@ const listOf = (data: unknown, path?: string): unknown[] => {
 }
 
 /** What a status is worth: as the project says, by its first words when it runs on ("Approved 2026-01-05"). */
-function worth(status: string, scale: [string, number][] | null): number | null {
+function worth(status: string, scale: [string, number][] | null): [string, number] | null {
   const s = status.trim().toLowerCase()
-  if (!scale) return DONE.test(s) ? 1 : 0
+  if (!scale) return [s, DONE.test(s) ? 1 : 0]
   let best: [string, number] | null = null
   for (const e of scale) {
-    if (s === e[0]) return e[1]
+    if (s === e[0]) return e
     if (s.startsWith(e[0]) && !/[a-z0-9]/.test(s[e[0].length] || '') && (!best || e[0].length > best[0].length)) best = e
   }
-  return best ? best[1] : null
+  return best
 }
 
 function matches(raw: unknown, where?: Where): boolean {
@@ -147,19 +154,19 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
   const f = config.items || {}
   const field = { id: f.id || 'id', title: f.title || 'title', group: f.group || 'group', status: f.status || 'status' }
   const scale = config.statuses && typeof config.statuses === 'object' ? Object.entries(config.statuses).map(([k, v]): [string, number] => [k.trim().toLowerCase(), Math.max(0, Math.min(1, Number(v) || 0))]) : null
+  const written = new Map(Object.keys(config.statuses && typeof config.statuses === 'object' ? config.statuses : {}).map((k) => [k.trim().toLowerCase(), k.trim()]))
   const unknown = new Set<string>()
   const rows = listOf(itemsData, f.path)
   if (!rows.length) problems.push(f.file ? `${f.file} has no list of items${f.path ? ` under "${f.path}"` : ''}` : 'The status file names no items file ("items": {"file": …})')
   const items = rows.map((raw, i): { raw: unknown; item: StatusItem } => {
     const status = text(at(raw, field.status))
-    let fraction = worth(status, scale)
-    if (fraction === null) {
-      unknown.add(status || '(none)')
-      fraction = 0
-    }
+    const found = worth(status, scale)
+    if (!found) unknown.add(status || '(none)')
+    const fraction = found ? found[1] : 0
+    const column = (scale && found && written.get(found[0])) || status.trim() || '(no status)'
     const w = f.weight ? Number(at(raw, f.weight)) : 1
     const id = text(at(raw, field.id)) || String(i + 1)
-    return { raw, item: { id, title: text(at(raw, field.title)) || id, group: text(at(raw, field.group)), status, fraction, weight: Number.isFinite(w) && w >= 0 ? w : 0, when: text(at(raw, f.when)), ref: text(at(raw, f.ref)), plan: null, parts: null, sessions: [], decisions: [] } }
+    return { raw, item: { id, title: text(at(raw, field.title)) || id, group: text(at(raw, field.group)), status, fraction, weight: Number.isFinite(w) && w >= 0 ? w : 0, column, when: text(at(raw, f.when)), ref: text(at(raw, f.ref)), plan: null, parts: null, sessions: [], decisions: [] } }
   })
   const twice = [...new Set(items.map((x) => x.item.id).filter((id, i, all) => all.indexOf(id) !== i))]
   if (twice.length) problems.push(`More than one item has the id ${twice.slice(0, 6).join(', ')}`)
@@ -223,7 +230,9 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     }
     decisions.sort((a, b) => rank(a.priority) - rank(b.priority))
   }
-  return { file: STATUS_FILE, title: config.title || 'Status', metrics, groups, decisions, problems }
+  // The board's columns: the statuses in the order the project gives them, then any other an item has.
+  const columns = [...new Set([...written.values(), ...items.map((x) => x.item.column)])]
+  return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, problems }
 }
 
 const parsed = new Map<string, unknown>()
@@ -269,7 +278,7 @@ const inside = (rel: unknown): rel is string => typeof rel === 'string' && !!rel
 export async function readStatus(root: string, base: string, now = Date.now()): Promise<ProjectStatus | null> {
   const config = await json(root, base, STATUS_FILE)
   if (config === undefined) return null
-  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', metrics: [], groups: [], decisions: [], problems: [why] })
+  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', itemsFile: '', fields: { id: 'id', status: 'status' }, columns: [], metrics: [], groups: [], decisions: [], problems: [why] })
   if (config instanceof Error) return broken(config.message)
   if (!config || typeof config !== 'object' || Array.isArray(config)) return broken(`${STATUS_FILE} is not an object`)
   const c = config as StatusConfig
