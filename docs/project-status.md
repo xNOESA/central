@@ -18,7 +18,7 @@ exits 1 when there is one.
 | File | Required | What it is |
 | --- | --- | --- |
 | `.central/status.json` | yes | Says where the other two are and how to read them |
-| the items file | yes | A JSON list of work items |
+| the items file | yes | A JSON list of work items, or a Markdown file with a table of them |
 | the decisions file | no | A JSON list of things waiting on the owner |
 
 Each file is read from the repository's default branch when it is
@@ -47,6 +47,15 @@ field names above are the defaults for `id`, `title`, `status` and
 `group`; the weight, "when" and ref have no default name and are read only
 when the status file names them.
 
+### Items in a Markdown table
+
+A project that already keeps its items as a table in a document can point
+at that instead: give the `.md` file as `items.file` and, in `items.table`,
+words from the heading the table is under (without it, the file's first
+table is read). Each row is an item and each column a field, named as the
+heading row writes it; case does not matter, so a column "Id" is the
+`id`. A column with another name is given as usual: `"title": "Feature"`.
+
 ## The status file
 
 ```json
@@ -73,7 +82,10 @@ when the status file names them.
 
 - **`items`**: `file` is required. `id`, `title`, `group`, `status`,
   `weight`, `when` and `ref` name the fields to read (a dotted name reads
-  inside an object); `unit` is what a weight counts.
+  inside an object); `unit` is what a weight counts. `groups` names the
+  groups and sets their order, as a list of pairs:
+  `[["1", "Phase 1"], ["2", "Phase 2"]]`; groups it leaves out follow.
+  `table` is for a Markdown items file, above.
 - **`statuses`**: what each status is worth, from 0 (nothing) to 1
   (finished). Case does not matter. A status that runs on after a listed
   one ("Approved 2026-01-05") is worth what that one is. A status with no
@@ -86,6 +98,10 @@ when the status file names them.
     or list of values, it must have; a field that holds a list matches
     when it contains the value. `by` is `"weight"` or `"count"`; without
     it, weight when `items.weight` is given.
+  - *criteria*: with `"by": "criteria"` (or `"tasks"`), over the items
+    `where` picks that have a spec or plan file: how many of those files'
+    acceptance criteria or tasks are done or look done, as the README
+    describes. This one is worked out from the repository, not declared.
   - *dates*: with `start` and `end` (ISO dates), the share of days gone.
 
   Without `metrics` there is one, "Overall". Each group also shows its own

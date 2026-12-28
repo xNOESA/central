@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildWorkMap } from '../server/workmap.ts'
-import { buildStatus } from '../server/workmap-status.ts'
+import { buildStatus, parseTable } from '../server/workmap-status.ts'
 import { asks, git, put, session, transcript } from './workmap-fixture.mjs'
 
 let failures = 0
@@ -60,6 +60,17 @@ is('what is wrong is said', st.problems, ['No worth is given for the status "Odd
 is('two items with one id: said', buildStatus({ items: { file: 'rows.json' } }, [{ id: 'a', status: 'Done' }, { id: 'a', status: 'Done' }], undefined).problems, ['More than one item has the id a'])
 is('no items: said too', buildStatus({ items: { file: 'rows.json' } }, { other: 1 }, undefined).problems, ['rows.json has no list of items'])
 
+// ---------- items from a Markdown table ----------
+const DOC = '# Plan\n\n| Not | This |\n| --- | --- |\n| a | b |\n\n## Feature registry\n\nSome words.\n\n| Id | Feature | Phase | Status |\n| --- | --- | --- | --- |\n| EX-001 | Example limits | 1 | Done |\n| `EX-002` | A \\| B | 2 | In build (week 3) |\n| EX-003 | Later | Later | Draft |\n\nAfter.\n\n| Id | X |\n| --- | --- |\n| no | no |\n'
+const table = parseTable(DOC, 'feature registry')
+is('a table under a heading: its rows, by the heading row\'s names', table, [{ Id: 'EX-001', Feature: 'Example limits', Phase: '1', Status: 'Done' }, { Id: 'EX-002', Feature: 'A | B', Phase: '2', Status: 'In build (week 3)' }, { Id: 'EX-003', Feature: 'Later', Phase: 'Later', Status: 'Draft' }])
+is('no heading asked for: the first table', parseTable(DOC).length, 1)
+is('no such heading: nothing', parseTable(DOC, 'nowhere'), [])
+st = buildStatus({ items: { file: 'plan.md', title: 'Feature', group: 'Phase', groups: { Later: 'Some day', 2: 'Phase 2' } }, statuses: { Draft: 0, 'In build': 0.5, Done: 1 }, metrics: [{ title: 'Built' }, { title: 'Criteria', by: 'criteria' }] }, table, undefined)
+is('a table\'s columns are found whatever their case; groups are named and ordered as the project says', st.groups.map((g) => [g.name, g.percent, g.items.map((i) => [i.id, i.title, i.group])]), [['Phase 2', 50, [['EX-002', 'A | B', 'Phase 2']]], ['Some day', 0, [['EX-003', 'Later', 'Some day']]], ['1', 100, [['EX-001', 'Example limits', '1']]]])
+is('groups as a list of pairs keep their order', buildStatus({ items: { file: 'plan.md', group: 'Phase', groups: [['2', 'Two'], ['1', 'One']] } }, table, undefined).groups.map((g) => g.name), ['Two', 'One', 'Later'])
+is('a metric by criteria waits for the specs', [st.metrics[1].kind, st.metrics[1].of, st.metrics[1].total], ['parts', ['EX-001', 'EX-002', 'EX-003'], 0])
+
 // ---------- a repository ----------
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'central-workmap-')))
 const root = join(base, 'example-project')
@@ -106,6 +117,14 @@ const on = Object.fromEntries(map.status.groups.flatMap((g) => g.items.map((i) =
 is('a session is on the item its branch names', on['EX-002'], ['on-tidy'])
 is('a session on a spec is on the first of its items not yet finished', [on['EX-003.A'], on['EX-003.B']], [['on-sign-in'], []])
 is('a session nothing ties to an item is on none', on['EX-001'], [])
+
+// A Markdown table as the items, and a metric by criteria.
+put(root, 'plan.md', '# Plan\n\n## Registry\n\n| Id | Feature | Status |\n| --- | --- | --- |\n| EX-003 | Example sign-in | In build |\n')
+put(root, '.central/status.json', JSON.stringify({ items: { file: 'plan.md', table: 'registry', title: 'Feature' }, statuses: { 'In build': 0.5 }, metrics: [{ title: 'Criteria', by: 'criteria' }] }))
+git(root, 'add', '.')
+git(root, 'commit', '-q', '-m', 'The items are a table')
+map = await buildWorkMap(root, { sessions })
+is('items from a table; a metric by criteria counts the spec\'s', [map.status.groups[0].items.map((i) => [i.id, i.title, i.sessions]), map.status.metrics.map((m) => [m.kind, m.done, m.total, m.unit])], [[['EX-003', 'Example sign-in', ['on-sign-in']]], [['parts', 0, 2, 'criteria']]])
 
 put(root, '.central/status.json', '{ "items": ')
 map = await buildWorkMap(root)

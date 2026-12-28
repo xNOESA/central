@@ -209,7 +209,7 @@ export interface StatusDecision {
 }
 export interface StatusMetric {
   title: string
-  kind: 'weight' | 'count' | 'time'
+  kind: 'weight' | 'count' | 'time' | 'parts'
   percent: number
   done: number
   total: number

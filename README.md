@@ -144,7 +144,8 @@ old. The GitHub CLI is optional and used for pull requests.
   ```
 
   An item needs an `id`, a `title` and a `status` (other field names can be
-  given). A metric counts the items its `where` picks, by weight or by
+  given). The items can also be a table in a Markdown file the project
+  already keeps. A metric counts the items its `where` picks, by weight or by
   count, or is the share of days gone between two dates. A decision is
   shown on the items its title or `blocks` text names. A session is on the
   item whose spec or plan it is on (the item's id, or its `ref` field), else

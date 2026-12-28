@@ -16,9 +16,14 @@ type Where = Record<string, unknown>
 export interface StatusConfig {
   title?: string
   items?: {
+    /** A JSON file, or a Markdown file with a table of items. */
     file?: string
-    /** The key that holds the list, when the file is not a list itself. */
+    /** The key that holds the list, when a JSON file is not a list itself. */
     path?: string
+    /** The heading the table is under, in a Markdown file; without it, the file's first table. */
+    table?: string
+    /** The groups in the order to show them, each with the name to show: {"1": "Phase 1"}. */
+    groups?: Record<string, string> | [string, string][]
     id?: string
     title?: string
     group?: string
@@ -86,7 +91,9 @@ export interface StatusDecision {
 
 export interface StatusMetric {
   title: string
-  kind: 'weight' | 'count' | 'time'
+  kind: 'weight' | 'count' | 'time' | 'parts'
+  /** For a metric by criteria: the items it covers, until their specs are read. */
+  of?: string[]
   percent: number
   done: number
   total: number
@@ -115,7 +122,11 @@ const PRIORITY = ['critical', 'urgent', 'high', 'medium', 'normal', 'low']
 const at = (o: unknown, path?: string): unknown => {
   if (!path) return undefined
   let v: any = o
-  for (const k of path.split('.')) v = v == null ? undefined : v[k]
+  for (const k of path.split('.')) {
+    if (v == null || typeof v !== 'object') return undefined
+    // A table's columns are named as its heading row writes them: "Id", "Status".
+    v = k in v ? v[k] : v[Object.keys(v).find((x) => x.toLowerCase() === k.toLowerCase()) ?? k]
+  }
   return v
 }
 const text = (v: unknown): string => (v == null ? '' : Array.isArray(v) ? v.map(text).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v))
@@ -196,6 +207,11 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     const byWeight = m.by ? m.by === 'weight' : weighted
     const list = items.filter((x) => matches(x.raw, m.where)).map((x) => x.item)
     if (m.where && rows.length && !list.length) problems.push(`The metric "${m.title || ''}" matches no item`)
+    if (m.by === 'criteria' || m.by === 'tasks') {
+      // Counted from the items' specs and plans, once those are read (partsMetrics).
+      metrics.push({ title: m.title || 'Criteria', kind: 'parts', percent: 0, done: 0, total: 0, unit: m.by, of: list.map((x) => x.id) })
+      continue
+    }
     metrics.push({ title: m.title || 'Overall', kind: byWeight ? 'weight' : 'count', ...sum(list, byWeight), unit: byWeight ? f.unit || 'weight' : 'items' })
   }
 
@@ -206,6 +222,16 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     g.items.push(item)
   }
   for (const g of groups) g.percent = sum(g.items, weighted).percent
+  // A list of pairs keeps its order; an object's keys that are whole numbers come first, in number order.
+  const pairs = Array.isArray(f.groups) ? f.groups.filter((p) => Array.isArray(p)).map((p): [string, unknown] => [text(p[0]), p[1]]) : f.groups && typeof f.groups === 'object' ? Object.entries(f.groups) : null
+  if (pairs) {
+    const named: Record<string, unknown> = Object.fromEntries(pairs)
+    const order = pairs.map((p) => p[0])
+    const rank = (n: string) => (order.indexOf(n) < 0 ? order.length : order.indexOf(n))
+    groups.sort((a, b) => rank(a.name) - rank(b.name))
+    for (const g of groups) if (typeof named[g.name] === 'string') g.name = named[g.name] as string
+    for (const { item } of items) if (typeof named[item.group] === 'string') item.group = named[item.group] as string
+  }
 
   const d = config.decisions
   const decisions: StatusDecision[] = []
@@ -235,16 +261,63 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
   return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, problems }
 }
 
+/** A metric by criteria or tasks: how many of its items' parts are done or look done. */
+export function partsMetrics(status: ProjectStatus) {
+  const byId = new Map(status.groups.flatMap((g) => g.items).map((i) => [i.id, i]))
+  for (const m of status.metrics) {
+    if (m.kind !== 'parts') continue
+    const parts = (m.of || []).map((id) => byId.get(id)?.parts).filter((p): p is { settled: number; total: number } => !!p)
+    m.done = parts.reduce((n, p) => n + p.settled, 0)
+    m.total = parts.reduce((n, p) => n + p.total, 0)
+    m.percent = m.total ? Math.round((m.done / m.total) * 100) : 0
+  }
+}
+
+/** The rows of a Markdown table, each an object by the heading row's names: the first table under a heading that contains `under`, or the file's first. */
+export function parseTable(md: string, under?: string): Record<string, string>[] {
+  const cells = (line: string) =>
+    line
+      .trim()
+      .replace(/^\||\|$/g, '')
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim().replace(/\\\|/g, '|'))
+  const want = under?.trim().toLowerCase()
+  let inside = !want
+  let head: string[] | null = null
+  const rows: Record<string, string>[] = []
+  for (const raw of md.split('\n')) {
+    const h = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw)
+    if (h) {
+      if (rows.length) break
+      if (want) inside = h[1].toLowerCase().includes(want)
+      head = null
+      continue
+    }
+    if (!inside) continue
+    if (!raw.trim().startsWith('|')) {
+      if (rows.length) break
+      head = null
+      continue
+    }
+    const c = cells(raw)
+    if (!head) head = c.map((x) => x.replace(/[*_`]/g, ''))
+    else if (!c.every((x) => /^:?-+:?$/.test(x))) rows.push(Object.fromEntries(head.map((k, i) => [k, (c[i] || '').replace(/^`(.*)`$/, '$1')])))
+  }
+  return rows
+}
+
 const parsed = new Map<string, unknown>()
 
-/** A file of the project as JSON: the default branch's copy, else the working tree's. undefined when there is none; an Error when it is not JSON. */
-async function json(root: string, base: string, rel: string): Promise<unknown> {
+/** A file of the project as data: the default branch's copy, else the working tree's. JSON, or for a Markdown file the rows of a table. undefined when there is none; an Error when it cannot be read as that. */
+async function json(root: string, base: string, rel: string, table?: string): Promise<unknown> {
+  const md = /\.(md|markdown)$/i.test(rel)
+  const as = md ? `|table:${table || ''}` : ''
   let key = ''
   let body: string | null = null
   if (base) {
     const blob = await git(root, ['rev-parse', '--verify', '-q', `${base}:${rel}`])
     if (blob.code === 0 && blob.stdout.trim()) {
-      key = 'blob:' + blob.stdout.trim()
+      key = 'blob:' + blob.stdout.trim() + as
       if (parsed.has(key)) return parsed.get(key)
       const shown = await git(root, ['show', blob.stdout.trim()], 10_000)
       if (shown.code === 0) body = shown.stdout
@@ -254,7 +327,7 @@ async function json(root: string, base: string, rel: string): Promise<unknown> {
     try {
       const abs = join(root, rel)
       const st = statSync(abs)
-      key = `file:${abs}:${st.mtimeMs}:${st.size}`
+      key = `file:${abs}:${st.mtimeMs}:${st.size}${as}`
       if (parsed.has(key)) return parsed.get(key)
       body = readFileSync(abs, 'utf8')
     } catch {
@@ -263,7 +336,8 @@ async function json(root: string, base: string, rel: string): Promise<unknown> {
   }
   let value: unknown
   try {
-    value = JSON.parse(body)
+    value = md ? parseTable(body, table) : JSON.parse(body)
+    if (md && !(value as unknown[]).length) value = new Error(`${rel} has no table${table ? ` under a heading with "${table}"` : ''}`)
   } catch (e: any) {
     value = new Error(`${rel} is not valid JSON: ${e.message}`)
   }
@@ -283,18 +357,18 @@ export async function readStatus(root: string, base: string, now = Date.now()): 
   if (!config || typeof config !== 'object' || Array.isArray(config)) return broken(`${STATUS_FILE} is not an object`)
   const c = config as StatusConfig
   const problems: string[] = []
-  const load = async (rel: unknown) => {
+  const load = async (rel: unknown, table?: string) => {
     if (rel === undefined) return undefined
     if (!inside(rel)) {
       problems.push(`A file must be named by its path inside the project: ${text(rel)}`)
       return undefined
     }
-    const v = await json(root, base, rel)
+    const v = await json(root, base, rel, table)
     if (v === undefined) problems.push(`${rel} is not in the project`)
     if (v instanceof Error) problems.push(v.message)
     return v instanceof Error ? undefined : v
   }
-  const items = await load(c.items?.file)
+  const items = await load(c.items?.file, typeof c.items?.table === 'string' ? c.items.table : undefined)
   const decisions = await load(c.decisions?.file)
   const status = buildStatus(c, items, decisions, now)
   // A file that could not be read says so itself; "no list" would only repeat it.

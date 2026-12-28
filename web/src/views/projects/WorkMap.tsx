@@ -556,6 +556,11 @@ function StatusPanel({ status, rows, onPlan }: { status: ProjectStatus; rows: (i
                         </span>
                       )}
                       {i.when && <span className="xs muted num wm-nowrap">{i.when}</span>}
+                      {i.parts && i.parts.total > 0 && (
+                        <span className="xs muted num wm-nowrap" title={`${i.parts.settled} of ${i.parts.total} of its criteria or tasks are done or look done`}>
+                          {i.parts.settled}/{i.parts.total}
+                        </span>
+                      )}
                       <span className="xs wm-item-status truncate" title={i.status}>
                         {i.status}
                       </span>
