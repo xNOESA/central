@@ -100,6 +100,152 @@ export interface Board {
   updatedAt: string | null
 }
 
+// ---------- the work map (server/workmap.ts) ----------
+
+export type TaskState = 'done' | 'in_progress' | 'looks_done' | 'partly' | 'untouched'
+export type Confidence = 'exact' | 'confident' | 'likely'
+export interface Evidence {
+  kind: 'pin' | 'trailer' | 'named' | 'branch' | 'files' | 'exists' | 'commit'
+  text: string
+}
+export interface MapTask {
+  id: string
+  title: string
+  line: number
+  state: TaskState
+  evidence: Evidence[]
+  sessions: string[]
+}
+export interface MapPlan {
+  file: string
+  slug: string
+  title: string
+  /** A spec: its tasks are its acceptance criteria. */
+  criteria?: boolean
+  ref?: string
+  status?: string
+  active: boolean
+  tasks: MapTask[]
+  sessions: string[]
+  where: string[]
+}
+export interface WorkLink {
+  plan: string
+  task: string | null
+  confidence: Confidence
+  taskConfidence: Confidence | null
+  evidence: Evidence[]
+}
+export interface WorkSession {
+  id: string
+  live: boolean
+  checkout: string
+  branch: string
+  link: WorkLink | null
+  pinned: boolean
+  lastChange: { rel: string; at: string | null } | null
+  lastPrompt: string
+  claims: { pattern: string; note: string }[]
+  /** Its newest commits on its branch; absent from a server not yet restarted. */
+  commits?: { hash: string; subject: string; at: string }[]
+  subagents: { description: string; detail: string }[]
+}
+export interface UnplannedGroup {
+  key: string
+  kind: 'ticket' | 'branch' | 'none'
+  title: string
+  label: string
+  sessions: string[]
+}
+export interface RoadTask {
+  id: string
+  title: string
+  state: TaskState
+  evidence: Evidence[]
+  sessions: string[]
+}
+export interface RoadRow {
+  label: string
+  /** Absent from a server not yet restarted. */
+  numbers?: number[]
+  work: string
+  doneWhen: string
+  state: TaskState
+  current: boolean
+  brief: string | null
+  tasks: RoadTask[]
+  specs: { ref: string; file: string; title: string; status?: string; settled: number; total: number }[]
+  sessions: string[]
+}
+/** A phase: one plan document's weeks. */
+export interface MapRoad {
+  file: string
+  title: string
+  unit: string
+  rows: RoadRow[]
+}
+export interface StatusItem {
+  id: string
+  title: string
+  group: string
+  status: string
+  fraction: number
+  column: string
+  weight: number
+  when: string
+  ref: string
+  plan: string | null
+  parts: { settled: number; total: number } | null
+  sessions: string[]
+  decisions: string[]
+  /** The status its own text says, when its criteria have moved it on. */
+  moved?: string | null
+}
+export interface StatusDecision {
+  id: string
+  title: string
+  status: string
+  priority: string
+  neededBy: string
+  week?: number | null
+  detail: string
+  kind: string
+  items: string[]
+}
+export interface StatusMetric {
+  title: string
+  kind: 'weight' | 'count' | 'time' | 'parts'
+  percent: number
+  done: number
+  total: number
+  unit: string
+}
+/** The project's own status, from its .central/status.json. */
+export interface ProjectStatus {
+  file: string
+  title: string
+  itemsFile: string
+  fields: { id: string; status: string }
+  columns: string[]
+  metrics: StatusMetric[]
+  groups: { name: string; percent: number; items: StatusItem[] }[]
+  decisions: StatusDecision[]
+  advance?: { to: string; worth: number } | null
+  timeline?: { start: string; days: number; milestones: { title: string; date: string }[] } | null
+  problems: string[]
+}
+export interface WorkMap {
+  status?: ProjectStatus | null
+  roadmaps?: MapRoad[]
+  root: string
+  plans: MapPlan[]
+  sessions: WorkSession[]
+  unplanned: UnplannedGroup[]
+  nudge: boolean
+  pending: boolean
+  computedAt: number
+}
+
 export const projectHref = (root: string) => `/projects/${encodeURIComponent(root)}`
 
 /** Live sessions whose project is this root. */

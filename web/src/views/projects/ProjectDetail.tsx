@@ -20,12 +20,13 @@ import { navigate, useRoute } from '../../lib/router'
 import { setState, toast, useStore } from '../../lib/store'
 import type { Session } from '../../lib/types'
 import { BoardView } from './Board'
-import { WorkingHere } from './Coord'
+import { TimelineView } from './Timeline'
 import { PlanView } from './Plan'
 import { ProjectSettings } from './ProjectSettings'
+import { WorkMapView } from './WorkMap'
 import { GitLine, openSession, projectHref, remoteWebUrl, type ProjectDetail as Detail, type PullRequest } from './shared'
 
-type Tab = 'overview' | 'board' | 'plan' | 'settings'
+type Tab = 'overview' | 'timeline' | 'board' | 'plan' | 'settings'
 const enc = encodeURIComponent
 
 function useDetail(root: string) {
@@ -62,36 +63,6 @@ function useDetail(root: string) {
   return { data, error, busy, load }
 }
 
-function SessionRow({ s }: { s: Session }) {
-  const tasks = s.tasks.known && s.tasks.total ? `${s.tasks.done}/${s.tasks.total} tasks` : ''
-  return (
-    <div className="list-item pj-sess" onClick={() => openSession(s)}>
-      <StateDot state={s.running ? s.state : 'ended'} title={s.stateLabel} />
-      <div className="grow">
-        <div className="truncate">{s.name}</div>
-        <div className="xs muted truncate">
-          {[s.running ? s.stateLabel : 'Ended', s.profile || s.account, tasks || s.tasks.current, ago(s.updatedAt)].filter(Boolean).join(' · ')}
-        </div>
-      </div>
-      {s.running && s.contextPct !== null && (
-        <div className="pj-ctx" title={`${Math.round(s.contextPct)}% of context used`}>
-          <Meter pct={s.contextPct} level={s.contextPct > 85 ? 2 : s.contextPct > 65 ? 1 : 0} label="Context used" />
-        </div>
-      )}
-      <Button
-        size="sm"
-        variant={s.running ? 'default' : 'quiet'}
-        onClick={(e) => {
-          e.stopPropagation()
-          openSession(s)
-        }}
-      >
-        {s.running ? 'Open' : 'Resume'}
-      </Button>
-    </div>
-  )
-}
-
 const STATUS_TONE: Record<string, string> = { new: 'accent', added: 'accent', deleted: 'rose', conflict: 'rose', renamed: 'lavender', copied: 'lavender', modified: 'sand' }
 
 function Overview({ d, liveSessions, onNewSession }: { d: Detail; liveSessions: Session[]; onNewSession: () => void }) {
@@ -102,30 +73,7 @@ function Overview({ d, liveSessions, onNewSession }: { d: Detail; liveSessions: 
   return (
     <div className="pj-overview">
       <div className="col" style={{ gap: 16, minWidth: 0 }}>
-        <section className="panel">
-          <header className="panel-head">
-            <h3 className="panel-title">
-              Sessions <span className="sub">{sessions.length ? plural(sessions.filter((s) => s.running).length, 'running', 'running') : ''}</span>
-            </h3>
-            <Button size="sm" variant="quiet" icon={<Plus size={14} />} onClick={onNewSession}>
-              New session
-            </Button>
-          </header>
-          {sessions.length ? (
-            <div className="list">
-              {sessions.map((s) => (
-                <SessionRow key={s.id} s={s} />
-              ))}
-            </div>
-          ) : (
-            <div className="pj-quiet-empty">
-              No recent sessions here.{' '}
-              <button type="button" className="pj-link" onClick={onNewSession}>
-                Start one
-              </button>
-            </div>
-          )}
-        </section>
+        <WorkMapView root={d.root} fallback={sessions} onNewSession={onNewSession} />
 
         <section className="panel">
           <header className="panel-head">
@@ -163,8 +111,6 @@ function Overview({ d, liveSessions, onNewSession }: { d: Detail; liveSessions: 
       </div>
 
       <div className="col" style={{ gap: 16, minWidth: 0 }}>
-        <WorkingHere root={d.root} />
-
         <section className="panel">
           <header className="panel-head">
             <h3 className="panel-title">
@@ -367,6 +313,7 @@ export function ProjectDetail({ root }: { root: string }) {
           onChange={setTab}
           items={[
             { value: 'overview', label: 'Overview' },
+            { value: 'timeline', label: 'Timeline' },
             { value: 'board', label: <>Board{boardOpen ? <span className="pj-tab-count">{boardOpen}</span> : null}</> },
             { value: 'plan', label: <>Plan{d?.plan ? <span className="pj-tab-count">{d.plan.label}</span> : null}</> },
             { value: 'settings', label: 'Settings' },
@@ -386,6 +333,7 @@ export function ProjectDetail({ root }: { root: string }) {
       )}
 
       {d && tab === 'overview' && <Overview d={d} liveSessions={live} onNewSession={newSession} />}
+      {d && tab === 'timeline' && <TimelineView root={root} />}
       {d && tab === 'board' && <BoardView root={root} onChange={() => load()} />}
       {d && tab === 'plan' && (
         <PlanView

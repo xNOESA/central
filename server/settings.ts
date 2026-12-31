@@ -13,6 +13,8 @@ export interface Settings {
   workspaceRoots: string[]
   /** Projects hidden from the list. */
   hiddenProjects: string[]
+  /** Folders in a project whose .md files are its plans or specs, for the project Overview. */
+  planFolders: string[]
   /** Extra flags passed to claude for new sessions, e.g. "--model opus". */
   defaultClaudeArgs: string
   defaultAccount: string
@@ -26,6 +28,7 @@ const DEFAULTS: Settings = {
   refreshUsage: true,
   workspaceRoots: [join(HOME, 'src')],
   hiddenProjects: [],
+  planFolders: ['docs/superpowers/plans', 'specs'],
   defaultClaudeArgs: '',
   defaultAccount: '',
   theme: 'system',

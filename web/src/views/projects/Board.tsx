@@ -8,6 +8,8 @@ import { ago } from '../../lib/format'
 import { navigate } from '../../lib/router'
 import { toast, useStore } from '../../lib/store'
 import { COLUMNS, linkCardToSession, openSession, type Board, type Card, type Column } from './shared'
+import { StatusBoard } from './StatusBoard'
+import { useWorkMap } from './WorkMap'
 
 const enc = encodeURIComponent
 
@@ -125,7 +127,28 @@ function CardEditor({
   )
 }
 
+/** The project's work items when it has a status file, with the hand-made cards one click away; else the hand-made cards. */
 export function BoardView({ root, onChange }: { root: string; onChange?: () => void }) {
+  const { map } = useWorkMap(root)
+  const [own, setOwn] = useState(false)
+  const status = map?.status?.columns?.length && map.status.groups.length ? map.status : null
+  if (!status) return <CardBoard root={root} onChange={onChange} />
+  return (
+    <div className="col" style={{ gap: 12, minWidth: 0 }}>
+      <div className="tabs pj-sb-tabs" role="tablist">
+        <button type="button" role="tab" className="tab" aria-selected={!own} onClick={() => setOwn(false)}>
+          Work items
+        </button>
+        <button type="button" role="tab" className="tab" aria-selected={own} onClick={() => setOwn(true)}>
+          Your cards
+        </button>
+      </div>
+      {own ? <CardBoard root={root} onChange={onChange} /> : <StatusBoard root={root} status={status} />}
+    </div>
+  )
+}
+
+function CardBoard({ root, onChange }: { root: string; onChange?: () => void }) {
   const [cards, setCards] = useState<Card[] | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<(Partial<Card> & { column: Column }) | null>(null)

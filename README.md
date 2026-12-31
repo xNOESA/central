@@ -83,14 +83,114 @@ old. The GitHub CLI is optional and used for pull requests.
 - **Projects**: every repo in your project folders, with git state, plan
   progress (the same discovery `cs` uses), sessions, commits, changed files and
   pull requests. Each project has a kanban board whose cards can start an agent
-  with one click, a toggleable plan checklist, and its `cs` settings.
-  **Working here now** shows each live session's recently edited files (with
-  branch), its claims and notes, and flags files that more than one session
-  is changing; Today lists those overlaps across all projects. The data comes
-  from `cs coord overview` (see "Sessions working in the same repository" in
-  the claude-sessions README).
+  with one click (with a status file, described below, the board shows the
+  project's work items in a column for each status, and moving a card starts
+  an agent that changes the status in the project's items file), a toggleable plan checklist, and its `cs` settings.
+  The **Overview** shows who is on what, against the plan. Each plan a session
+  is working from (the files in `docs/superpowers/plans`, in the main checkout
+  and every worktree) lists its tasks as done (every step ticked), looks done
+  (git shows the files it makes, or a commit names it), in progress, partly
+  there or not started, with the sessions on each task beneath it: their
+  state, branch, the file they last changed and what they were last asked.
+  Sessions that follow no plan are grouped by the ticket their branch or
+  claims name, else by branch; plans nobody is on are collapsed below. A
+  session that ended in the last day stays where it was, dimmed.
+
+  None of this is asked of the agents or of a model: it is read from the plan
+  files, git and the sessions' transcripts (the plan files a session opened,
+  the files it changed, its branch). So a link can be a guess. A guess is
+  marked *likely* and shows its reasons on hover or keyboard focus, and the
+  ⋯ button on a session pins it to a plan, a task or to no plan. Which *task*
+  a session is on rests on which files it changed, and is exact only when
+  commits say so: one button adds a line to the project's CLAUDE.md asking
+  agents to end each commit message with `Plan: <file> Task <n>`. What it
+  cannot see: a task that only modifies files has nothing to show it is done
+  until a commit names it, and a session's subagents are listed only once its
+  turn has ended. `node scripts/workmap-print.mjs <project folder>` prints the
+  same map as text.
+
+  A spec is a plan too. A `.md` file in `specs/` with a numbered "Acceptance
+  criteria" section is read as one, each criterion a task, under the id in
+  its title (`ABC-001 Sign-in`) and with what its `Status:` line says. This
+  is requirements traceability read from what is already written: a criterion
+  *looks done* when a test on the default branch names it ("ABC-001 criterion
+  4" in a comment), is *partly there* when only code, a commit message or a
+  test on a session's branch does, and is *done* when written as a ticked
+  task-list item. A session is on a spec when its branch (`abc-001-sign-in`),
+  its commits or its newest claim name the id, and on the criterion its claim
+  or its last commit names. That a test names a criterion says one was
+  written, not that it passes. `planFolders` in `~/.central-cmd/settings.json`
+  lists the folders read (`docs/superpowers/plans` and `specs` unless set).
+
+  A project can say what its status is made of. With a `.central/status.json`
+  in the repository, the Overview starts with the project's own percentages,
+  then its work items by group with the sessions on each; an item opens onto
+  the decisions waiting on it and its spec's criteria. The file names a JSON
+  list of items and says which fields to read, what each status is worth,
+  and which percentages to show:
+
+  ```json
+  {
+    "title": "Delivery",
+    "items": { "file": "plan/rows.json", "group": "phase", "weight": "size", "when": "weeks", "unit": "plan-weeks" },
+    "statuses": { "Not started": 0, "In build": 0.5, "Built": 0.8, "Done": 1 },
+    "metrics": [
+      { "title": "Overall" },
+      { "title": "Demo", "where": { "milestones": "Demo" }, "by": "count" },
+      { "title": "Calendar", "start": "2026-01-05", "end": "2026-06-26" }
+    ],
+    "decisions": { "file": "plan/decisions.json", "open": ["Open", "Waiting"] }
+  }
+  ```
+
+  An item needs an `id`, a `title` and a `status` (other field names can be
+  given). The items can also be a table in a Markdown file the project
+  already keeps. A metric counts the items its `where` picks, by weight or by
+  count, or is the share of days gone between two dates. A decision is
+  shown on the items its title or `blocks` text names. A session is on the
+  item whose spec or plan it is on (the item's id, or its `ref` field), else
+  on the item its branch names. Central reads the default branch's copy of
+  each file, and the working tree's until it is committed there; it never
+  writes them. [docs/project-status.md](docs/project-status.md) is the
+  full format, and `node scripts/status-check.mjs <project folder>` checks a
+  project against it. With a status file, the plan documents and criteria below
+  move under one closed heading.
+
+  A status file can also name the status an item moves to by itself once
+  all its spec's criteria are done or look done (`"advance"`); the card
+  moves, the percentages follow, and the project's file stays as it is until
+  an agent is asked to record it.
+
+  The Timeline tab draws the phases' weeks along one axis, each week filled
+  as far as it has got and marked with the sessions on it; a week opens onto
+  its tasks, specs, sessions and the decisions needed by it. When the status
+  file gives the plan's calendar (`"timeline"`: the day week 1 starts, and
+  the milestones), the axis has dates, today is marked, and the page says
+  how far the work is ahead of the calendar or behind it.
+
+  Where the project's plan documents lay the work out by week, the Overview
+  shows that: each phase (a Markdown file with a "Week by week" table of
+  week, work and "done when") with its weeks, and under a week the numbered
+  tasks of its brief (`week-<n>.md` beside the plan, under a "Tasks"
+  heading), the specs the week names with their criteria counts, and the
+  sessions on them. These are read from the default branch. A brief's task
+  *looks done* when the branch it names ("Branch `abc-001-sign-in`") is
+  merged or every criterion it names looks done; a session is on the task
+  whose branch it is on, else under the week that builds its spec. The week
+  marked *now* is the last one with a brief. Each session also shows its last
+  commit. A task that names no branch and no criterion has nothing to go on
+  and reads as not started, so say it outright: a task with a ticked
+  checkbox (`1. [x] …`) is *done*, and so is a week whose row says so in a
+  "Status" column ("Done", "Merged", "✅").
+
+  Files that more than one session is changing are flagged at the top, and
+  Today lists those overlaps across all projects; that, the claims and the
+  notes between sessions come from `cs coord overview` (see "Sessions working
+  in the same repository" in the claude-sessions README).
 
   ![A project's overview: its sessions, recent commits, who is working there now, changed files, pull requests and branches](docs/images/project-detail.jpg)
+
+  (The picture is from before the Overview showed plans.)
 - **Context**: every file Claude loads for global or project scope:
   CLAUDE.md files and their `@imports`, rules, memory, agents, commands,
   skills and settings. An always-loaded token budget, an editor with preview,

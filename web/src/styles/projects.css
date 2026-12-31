@@ -646,3 +646,39 @@
   white-space: nowrap;
   flex: none;
 }
+
+/* ---------- the board of a project's work items (views/projects/StatusBoard.tsx) ---------- */
+
+.pj-sb-tabs {
+  align-self: flex-start;
+}
+.pj-sb-bar {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pj-sb-bar .select {
+  width: auto;
+  min-width: 180px;
+}
+.pj-sb-top {
+  gap: 6px;
+}
+.pj-sb .pj-card-session {
+  max-width: 100%;
+}
+.pj-sb-pending .pj-card-session {
+  color: var(--accent-ink);
+}
+.pj-sb-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+}

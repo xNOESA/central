@@ -1,0 +1,810 @@
+/* A project's Overview: plans with the sessions on each task (views/projects/WorkMap.tsx). */
+
+.wm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+}
+.wm-top .pj-quiet-empty {
+  padding-top: 0;
+}
+.wm-overlaps {
+  margin-top: 2px;
+}
+.wm-nowrap {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* ---------- a phase and its weeks ---------- */
+
+.wm-week {
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.wm-week-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 18px 8px 14px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.wm-week-head:hover,
+.wm-week-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-week-head .wm-task-id {
+  min-width: 64px;
+}
+.wm-week.done .wm-week-head .wm-task-title,
+.wm-week.looks_done .wm-week-head .wm-task-title {
+  color: var(--ink-3);
+}
+.wm-week.current .wm-week-head .wm-task-title,
+.wm-week.in_progress .wm-week-head .wm-task-title {
+  font-weight: 600;
+}
+.wm-week-body {
+  padding: 0 0 8px 24px;
+}
+.wm-donewhen {
+  padding: 2px 18px 8px 20px;
+  line-height: 1.5;
+}
+.wm-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 18px 10px 20px;
+}
+.wm-commit {
+  margin-top: 2px;
+}
+
+/* ---------- a plan ---------- */
+
+.wm-plan-title {
+  min-width: 0;
+}
+.wm-status {
+  max-width: 14rem;
+}
+.wm-plan-file {
+  padding: 0 18px 10px;
+  margin-top: -6px;
+}
+.wm-tasks {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+}
+.wm-task {
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.wm-task-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px;
+  min-width: 0;
+  font-size: var(--t-sm);
+}
+.wm-task-id {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  min-width: 46px;
+}
+.wm-task-title {
+  flex: 1;
+}
+.wm-task.done .wm-task-title,
+.wm-task.looks_done .wm-task-title {
+  color: var(--ink-3);
+}
+.wm-task.in_progress .wm-task-title {
+  font-weight: 600;
+}
+.wm-state {
+  flex: none;
+}
+
+/* The state of a task. Done is filled; looks done is the same shape, hollow: git says so, nobody ticked it. */
+.wm-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  color: var(--surface-solid);
+}
+.wm-mark.done {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.wm-mark.looks_done {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wm-mark.partly {
+  border-color: var(--accent);
+  background: linear-gradient(90deg, var(--accent-soft) 50%, transparent 50%);
+}
+.wm-mark.in_progress {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 8px var(--accent);
+}
+.wm-mark.none {
+  border-style: dashed;
+}
+
+/* ---------- a session ---------- */
+
+.wm-agents {
+  display: flex;
+  flex-direction: column;
+}
+.wm-task .wm-agents {
+  margin: 0 12px 8px 44px;
+  border-left: 2px solid var(--accent-soft);
+}
+.wm-group .wm-agents {
+  margin: 0 12px 6px 12px;
+}
+.wm-agent + .wm-agent {
+  border-top: 1px solid var(--line);
+}
+.wm-agent-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 8px 9px 12px;
+  min-width: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.12s;
+}
+.wm-agent-main:hover,
+.wm-agent-main:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-agent-main > .dot {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+.wm-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  font-weight: 560;
+}
+.wm-agent-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.wm-agent-meta > * {
+  flex: 0 1 auto;
+}
+.wm-agent-meta .chip {
+  height: 18px;
+  max-width: 40%;
+}
+.wm-prompt {
+  margin-top: 3px;
+  color: var(--ink-2);
+}
+.wm-prompt::before {
+  content: '“';
+  color: var(--ink-4);
+}
+.wm-prompt::after {
+  content: '”';
+  color: var(--ink-4);
+}
+.wm-ended {
+  opacity: 0.6;
+}
+.wm-ended:hover,
+.wm-ended:focus-within {
+  opacity: 1;
+}
+.wm-agent-more {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 12px 8px 32px;
+  min-width: 0;
+}
+.wm-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wm-sub .chip {
+  height: 18px;
+  flex: none;
+}
+.wm-sub .dot {
+  width: 6px;
+  height: 6px;
+}
+
+/* A small word after a name: how sure the link is, and why on hover or focus. */
+.wm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.wm-tag.guess {
+  font-style: italic;
+}
+.wm-why {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  cursor: help;
+  border-radius: 6px;
+}
+.wm-why.plain {
+  cursor: default;
+}
+.wm-why:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wm-pop {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: -8px;
+  width: max-content;
+  max-width: min(420px, 70vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-solid, var(--surface));
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--t-xs);
+  font-weight: 450;
+  font-style: normal;
+  color: var(--ink-2);
+  white-space: normal;
+  cursor: default;
+}
+/* Panels are their own layers (they blur what is behind them), so the one showing reasons has to sit above the next. */
+.wm .panel:has(.wm-why:hover),
+.wm .panel:has(.wm-why:focus) {
+  position: relative;
+  z-index: 5;
+}
+.wm-why:hover > .wm-pop,
+.wm-why:focus > .wm-pop,
+.wm-why:focus-within > .wm-pop {
+  display: flex;
+}
+.wm-pop-title {
+  font-weight: 650;
+  color: var(--ink);
+}
+.wm-pop-line {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- not on a plan, other plans, the commit line ---------- */
+
+.wm-group {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.wm-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px 2px;
+  min-width: 0;
+}
+.wm-group-head .chip {
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.wm-others-head,
+.wm-other-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.wm-others-head {
+  padding: 13px 18px;
+}
+.wm-other {
+  border-top: 1px solid var(--line);
+}
+.wm-other-head {
+  padding: 9px 18px;
+  font-size: var(--t-sm);
+}
+.wm-others-head:hover,
+.wm-other-head:hover {
+  background: var(--sunken);
+}
+.wm-others-head:focus-visible,
+.wm-other-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.wm-others svg,
+.wm-other svg {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.15s;
+}
+.wm-open {
+  transform: rotate(90deg);
+}
+.wm-nudge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 18px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--ink-2);
+}
+.wm-notes {
+  border-top: 0;
+  padding-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wm-others svg,
+  .wm-other svg,
+  .wm-agent-main {
+    transition: none;
+  }
+}
+
+/* ---------- the project's own status ---------- */
+
+.wm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px 22px;
+  padding: 2px 18px 16px;
+}
+.wm-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.wm-metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--t-sm);
+}
+.wm-metric-num {
+  font-size: var(--t-lg, 1.25rem);
+  font-weight: 600;
+}
+.wm-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.wm-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.wm-group-block {
+  border-top: 1px solid var(--line);
+}
+.wm-group-block > .wm-week-head .wm-task-title {
+  font-weight: 600;
+}
+.wm-group-bar {
+  flex: none;
+  width: 90px;
+}
+.wm-group-pct {
+  min-width: 34px;
+  text-align: right;
+}
+.wm-item-head {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding-left: 34px;
+}
+.wm-item-head:hover,
+.wm-item-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-item-id {
+  min-width: 92px;
+}
+.wm-item-status {
+  flex: none;
+  max-width: 11rem;
+  min-width: 5rem;
+  text-align: right;
+  color: var(--ink-2, inherit);
+}
+.wm-item > .wm-agents {
+  padding-left: 42px;
+}
+.wm-item-body {
+  padding: 2px 0 8px 42px;
+}
+.wm-decision-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 18px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.wm-decision-head:hover,
+.wm-decision-head:focus-visible {
+  background: var(--sunken);
+  outline: none;
+}
+.wm-decision-body {
+  padding: 0 18px 8px 38px;
+  line-height: 1.5;
+  max-width: 80ch;
+}
+.wm-decision-body p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.wm-problems {
+  margin: 0 18px 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--sunken);
+  line-height: 1.5;
+}
+.wm-detail-head {
+  width: 100%;
+}
+
+/* ---------- the timeline ---------- */
+.tl-panel {
+  padding: 16px 18px 18px;
+}
+.tl-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 28px;
+  margin-bottom: 16px;
+}
+.tl-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  max-width: 240px;
+}
+.tl-fact-num {
+  font-size: var(--t-lg);
+  font-weight: 650;
+  color: var(--ink);
+}
+.tl-behind {
+  color: var(--series-2);
+}
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.tl-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.tl-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+}
+.tl-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.tl-grid {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tl-lane {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  align-items: center;
+}
+.tl-lane-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-right: 12px;
+}
+.tl-lane-head .pj-link {
+  text-align: left;
+}
+.tl-lane-title {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.tl-track {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 3px 0;
+  min-width: 0;
+}
+.tl-month {
+  border-left: 1px solid var(--line-strong);
+  padding-left: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tl-num {
+  text-align: center;
+  color: var(--ink-3);
+  border-radius: 5px;
+  padding: 1px 0;
+}
+.tl-num.today {
+  background: var(--ink);
+  color: var(--surface-solid);
+  font-weight: 650;
+}
+.tl-cell,
+.tl-due {
+  position: relative;
+  background: var(--surface-solid);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  margin: 0 1.5px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  color: var(--surface-solid);
+  cursor: pointer;
+  font: inherit;
+  transition: transform 0.12s var(--ease);
+}
+.tl-cell:hover,
+.tl-due:hover {
+  transform: translateY(-1px);
+}
+.tl-cell:focus-visible,
+.tl-due:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tl-cell.done,
+.tl-swatch.done {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.tl-cell.looks_done,
+.tl-swatch.looks_done {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-solid));
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tl-swatch.looks_done,
+.tl-swatch.partly,
+.tl-swatch.in_progress,
+.tl-swatch.untouched {
+  border: 1.5px solid var(--accent);
+}
+/* A week under way is filled as far as its tasks or criteria have got. */
+.tl-cell.partly,
+.tl-swatch.partly {
+  border-color: var(--accent);
+  background: linear-gradient(90deg, var(--accent-glow) var(--tl-done, 50%), var(--surface-solid) var(--tl-done, 50%));
+}
+.tl-cell.in_progress,
+.tl-swatch.in_progress {
+  border-color: var(--series-1);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--series-1) 38%, var(--surface-solid)) var(--tl-done, 0%), color-mix(in srgb, var(--series-1) 12%, var(--surface-solid)) var(--tl-done, 0%));
+}
+.tl-swatch.untouched {
+  border-color: var(--line-strong);
+}
+.tl-cell.current {
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--ink-3);
+}
+.tl-cell.picked,
+.tl-due.picked {
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--ink);
+}
+.tl-live {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--series-1);
+  color: #fff;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 700;
+  z-index: 1;
+}
+.tl-due {
+  height: 24px;
+  margin: 3px 2px;
+  border-radius: 999px;
+  border-color: var(--line-strong);
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+.tl-due.late {
+  border-color: var(--series-2);
+  background: color-mix(in srgb, var(--series-2) 16%, var(--surface-solid));
+  color: var(--ink);
+}
+.tl-free {
+  position: relative;
+  display: block;
+}
+.tl-mark {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transform: translateX(-5px);
+}
+.tl-mark.left {
+  flex-direction: row-reverse;
+  transform: translateX(calc(-100% + 5px));
+}
+.tl-mark > i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--ink);
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.tl-mark.past > i {
+  background: var(--ink-4);
+}
+.tl-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 190px;
+  right: 0;
+  pointer-events: none;
+}
+.tl-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 2px solid var(--ink-3);
+  opacity: 0.6;
+}
+.tl-hint {
+  margin: 12px 0 0;
+}
+.tl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 18px 16px;
+}
+.tl-body p {
+  margin: 0;
+}
+.tl-work {
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+.tl-due-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+.tl-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 24px;
+}
+.tl-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.tl-agent:hover:not(:disabled) {
+  background: var(--sunken);
+}
+.tl-agent:disabled {
+  cursor: default;
+  color: var(--ink-3);
+}
+.tl-agent-doing {
+  flex: 1;
+  min-width: 0;
+}
