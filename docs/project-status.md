@@ -76,6 +76,7 @@ heading row writes it; case does not matter, so a column "Id" is the
     { "title": "Demo", "where": { "milestones": "Demo" }, "by": "count" },
     { "title": "Calendar", "start": "2026-01-05", "end": "2026-06-26" }
   ],
+  "advance": { "criteria": "Built" },
   "timeline": {
     "start": "2026-01-05",
     "milestones": [{ "title": "Demo", "week": 8 }, { "title": "Launch", "date": "2026-06-26" }]
@@ -110,6 +111,15 @@ heading row writes it; case does not matter, so a column "Id" is the
 
   Without `metrics` there is one, "Overall". Each group also shows its own
   percentage.
+- **`advance`**: `criteria` names one of the `statuses`. An item whose
+  spec's acceptance criteria (or plan's tasks) are all done or look done is
+  filed under that status, on the board and in the percentages, unless its
+  own status is already worth as much. Central does this in what it shows
+  and leaves the items file as it is: the item says what the file still
+  says, and its card offers to have an agent record the new status. "Looks
+  done" is what the repository shows (a criterion has a test on the default
+  branch that names it), not a test run, so name a status that claims no
+  more than that.
 - **`timeline`**: the calendar the plan's numbered weeks run on, for the
   Timeline below. `start` is the day week 1 starts (an ISO date); `days`
   is how long a week, or sprint, is (7 without it). `milestones` are the

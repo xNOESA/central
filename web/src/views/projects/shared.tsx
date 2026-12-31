@@ -198,6 +198,8 @@ export interface StatusItem {
   parts: { settled: number; total: number } | null
   sessions: string[]
   decisions: string[]
+  /** The status its own text says, when its criteria have moved it on. */
+  moved?: string | null
 }
 export interface StatusDecision {
   id: string
@@ -228,6 +230,7 @@ export interface ProjectStatus {
   metrics: StatusMetric[]
   groups: { name: string; percent: number; items: StatusItem[] }[]
   decisions: StatusDecision[]
+  advance?: { to: string; worth: number } | null
   timeline?: { start: string; days: number; milestones: { title: string; date: string }[] } | null
   problems: string[]
 }

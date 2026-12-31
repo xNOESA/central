@@ -28,7 +28,7 @@ import { sessionFacts } from './workmap-sessions.ts'
 import { type RoadDoc, type Roads, readRoadmaps } from './workmap-roadmap.ts'
 import { mentionsIn } from './workmap-plans.ts'
 import { type Trace, key, readTrace } from './workmap-trace.ts'
-import { type ProjectStatus, type StatusItem, partsMetrics, readStatus } from './workmap-status.ts'
+import { type ProjectStatus, type StatusItem, advanceItems, partsMetrics, readStatus } from './workmap-status.ts'
 
 /**
  * done: every step is ticked. looks_done: git shows its work. in_progress:
@@ -485,6 +485,7 @@ function placeOnStatus(status: ProjectStatus, plans: MapPlan[], sessions: WorkSe
     i.parts = { settled: plan.tasks.filter((t) => isSettled(t.state)).length, total: plan.tasks.length }
   }
   partsMetrics(status)
+  advanceItems(status)
   const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-')
   for (const s of sessions) {
     const plan = s.link && plans.find((p) => p.file === s.link!.plan)

@@ -83,7 +83,9 @@ export function StatusBoard({ root, status }: { root: string; status: ProjectSta
               </option>
             ))}
           </select>
-          <span className="xs muted">Drag a card to another column to have an agent change its status in {status.itemsFile}.</span>
+          <span className="xs muted">
+            Drag a card to another column to have an agent change its status in {status.itemsFile}.{status.advance ? ` A card moves to ${status.advance.to} by itself once all its criteria are done or look done.` : ''}
+          </span>
         </div>
       )}
       <div className="pj-board pj-sb" style={{ gridTemplateColumns: `repeat(${status.columns.length}, minmax(210px, 1fr))` }} data-status-board>
@@ -140,7 +142,7 @@ export function StatusBoard({ root, status }: { root: string; status: ProjectSta
                         {i.when && <span className="xs muted num">{i.when}</span>}
                       </div>
                       <div className="pj-card-title">{i.title}</div>
-                      {(i.status !== col || (!group && i.group)) && <div className="pj-card-notes">{[i.status !== col ? i.status : '', !group ? i.group : ''].filter(Boolean).join(' · ')}</div>}
+                      {(i.status !== col || (!group && i.group)) && <div className="pj-card-notes">{[i.status !== col ? (i.moved ? `Written as ${i.status}` : i.status) : '', !group ? i.group : ''].filter(Boolean).join(' · ')}</div>}
                       {i.sessions.map((id) => {
                         const s = sessions?.find((x) => x.id === id)
                         return s ? (
@@ -152,6 +154,17 @@ export function StatusBoard({ root, status }: { root: string; status: ProjectSta
                           </button>
                         ) : null
                       })}
+                      {i.moved && !pending && (
+                        <div className="row pj-sb-pending" data-moved={i.moved}>
+                          <span className="xs muted" title={`Central moved this card: all ${i.parts?.total ?? ''} of its criteria are done or look done. ${status.itemsFile} still says "${i.status}".`}>
+                            Moved here by its criteria
+                          </span>
+                          <span className="spacer" />
+                          <button type="button" className="pj-link xs" style={{ whiteSpace: 'nowrap' }} onClick={() => setMove({ item: i, to: i.column })} title={`Have an agent write "${i.column}" in ${status.itemsFile}`}>
+                            Record it
+                          </button>
+                        </div>
+                      )}
                       {pending && (
                         <div className="row pj-sb-pending" data-pending={pending.to}>
                           <button type="button" className="pj-card-session" onClick={() => navigate(`/terminals/${pending.terminal}`)} title="Open the agent asked to change it">

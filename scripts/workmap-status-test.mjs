@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildWorkMap } from '../server/workmap.ts'
-import { buildStatus, parseTable } from '../server/workmap-status.ts'
+import { advanceItems, buildStatus, parseTable } from '../server/workmap-status.ts'
 import { asks, git, put, session, transcript } from './workmap-fixture.mjs'
 
 let failures = 0
@@ -68,6 +68,19 @@ is('no timeline asked for: none', buildStatus(CONFIG, ROWS, DECISIONS, 0).timeli
 st = buildStatus({ ...CONFIG, timeline: { start: 'next spring' } }, ROWS, DECISIONS, 0)
 is('a timeline without a start day: said', [st.timeline, st.problems], [null, ['The timeline needs the day week 1 starts ("timeline": {"start": "2026-01-05"})']])
 is('a milestone without a day: said', buildStatus({ ...CONFIG, timeline: { start: '2026-01-05', milestones: [{ title: 'Some day' }] } }, ROWS, DECISIONS, 0).problems, ['The milestone "Some day" needs a date ("2026-03-01") or a week'])
+
+// ---------- moved by its criteria ----------
+st = buildStatus({ ...CONFIG, advance: { criteria: 'built' } }, ROWS, DECISIONS, 0)
+is('the status an item moves to when its criteria are done, as the project writes it', [st.advance, st.problems], [{ to: 'Built', worth: 0.8 }, []])
+const parts = (s) => Object.fromEntries(s.groups.flatMap((g) => g.items.map((i) => [i.id, i])))
+parts(st)['EX-001'].parts = { settled: 3, total: 3 }
+parts(st)['EX-002'].parts = { settled: 4, total: 4 }
+parts(st)['EX-003.B'].parts = { settled: 1, total: 2 }
+advanceItems(st)
+is('an item whose criteria are all done moves there; one further along, or part done, stays', st.groups.flatMap((g) => g.items.map((i) => [i.id, i.column, i.moved, i.fraction])), [['EX-001', 'Done', null, 1], ['EX-002', 'Built', 'In build', 0.8], ['EX-003.A', 'Built', null, 0.8], ['EX-003.B', 'Not started', null, 0]])
+is('the percentages follow', [st.metrics.slice(0, 3).map((m) => [m.done, m.percent]), st.groups.map((g) => g.percent)], [[[4.4, 44], [3.6, 90], [1.8, 90]], [90, 13]])
+is('a status the scale does not list: said, and nothing moves', [buildStatus({ ...CONFIG, advance: { criteria: 'Shipped' } }, ROWS, DECISIONS, 0).advance, buildStatus({ ...CONFIG, advance: { criteria: 'Shipped' } }, ROWS, DECISIONS, 0).problems], [null, ['"advance" names the status "Shipped", which "statuses" does not list']])
+is('not asked for: nothing moves', buildStatus(CONFIG, ROWS, DECISIONS, 0).advance, null)
 
 // ---------- items from a Markdown table ----------
 const DOC = '# Plan\n\n| Not | This |\n| --- | --- |\n| a | b |\n\n## Feature registry\n\nSome words.\n\n| Id | Feature | Phase | Status |\n| --- | --- | --- | --- |\n| EX-001 | Example limits | 1 | Done |\n| `EX-002` | A \\| B | 2 | In build (week 3) |\n| EX-003 | Later | Later | Draft |\n\nAfter.\n\n| Id | X |\n| --- | --- |\n| no | no |\n'

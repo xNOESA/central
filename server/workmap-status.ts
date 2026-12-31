@@ -38,6 +38,8 @@ export interface StatusConfig {
   /** What each status is worth, from 0 to 1. */
   statuses?: Record<string, number>
   metrics?: { title?: string; where?: Where; by?: string; start?: string; end?: string }[]
+  /** Statuses Central files an item under by itself: "criteria" names the one for an item whose spec's criteria (or plan's tasks) are all done or look done. */
+  advance?: { criteria?: string }
   /** The calendar the plan's weeks run on: the day week 1 starts, a week's length in days, and the dates that matter. */
   timeline?: { start?: string; days?: number; milestones?: { title?: string; date?: string; week?: number }[] }
   decisions?: {
@@ -80,6 +82,8 @@ export interface StatusItem {
   sessions: string[]
   /** The ids of the decisions waiting that name it. */
   decisions: string[]
+  /** The status its own text files it under, when its criteria have moved it on from there. */
+  moved: string | null
 }
 
 export interface StatusDecision {
@@ -106,7 +110,7 @@ export interface StatusTimeline {
 export interface StatusMetric {
   title: string
   kind: 'weight' | 'count' | 'time' | 'parts'
-  /** For a metric by criteria: the items it covers, until their specs are read. */
+  /** The items it covers; absent from a metric by dates. */
   of?: string[]
   percent: number
   done: number
@@ -126,6 +130,10 @@ export interface ProjectStatus {
   groups: { name: string; percent: number; items: StatusItem[] }[]
   /** The decisions still waiting, most pressing first. */
   decisions: StatusDecision[]
+  /** The status an item moves to once all its criteria are done or look done, and what that is worth; null when the project asks for none. */
+  advance: { to: string; worth: number } | null
+  /** Whether percentages go by the items' weights. */
+  weighted: boolean
   /** The plan's calendar, when the project gives one. */
   timeline: StatusTimeline | null
   /** What could not be read or made sense of. */
@@ -193,7 +201,7 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     const column = (scale && found && written.get(found[0])) || status.trim() || '(no status)'
     const w = f.weight ? Number(at(raw, f.weight)) : 1
     const id = text(at(raw, field.id)) || String(i + 1)
-    return { raw, item: { id, title: text(at(raw, field.title)) || id, group: text(at(raw, field.group)), status, fraction, weight: Number.isFinite(w) && w >= 0 ? w : 0, column, when: text(at(raw, f.when)), ref: text(at(raw, f.ref)), plan: null, parts: null, sessions: [], decisions: [] } }
+    return { raw, item: { id, title: text(at(raw, field.title)) || id, group: text(at(raw, field.group)), status, fraction, weight: Number.isFinite(w) && w >= 0 ? w : 0, column, when: text(at(raw, f.when)), ref: text(at(raw, f.ref)), plan: null, parts: null, sessions: [], decisions: [], moved: null } }
   })
   const twice = [...new Set(items.map((x) => x.item.id).filter((id, i, all) => all.indexOf(id) !== i))]
   if (twice.length) problems.push(`More than one item has the id ${twice.slice(0, 6).join(', ')}`)
@@ -228,7 +236,7 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
       metrics.push({ title: m.title || 'Criteria', kind: 'parts', percent: 0, done: 0, total: 0, unit: m.by, of: list.map((x) => x.id) })
       continue
     }
-    metrics.push({ title: m.title || 'Overall', kind: byWeight ? 'weight' : 'count', ...sum(list, byWeight), unit: byWeight ? f.unit || 'weight' : 'items' })
+    metrics.push({ title: m.title || 'Overall', kind: byWeight ? 'weight' : 'count', ...sum(list, byWeight), unit: byWeight ? f.unit || 'weight' : 'items', of: list.map((x) => x.id) })
   }
 
   const groups: ProjectStatus['groups'] = []
@@ -274,6 +282,13 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     }
     decisions.sort((a, b) => rank(a.priority) - rank(b.priority))
   }
+  let advance: ProjectStatus['advance'] = null
+  const to = config.advance && typeof config.advance === 'object' ? text(config.advance.criteria).trim() : ''
+  if (to) {
+    const e = scale?.find((x) => x[0] === to.toLowerCase())
+    if (e) advance = { to: written.get(e[0]) || to, worth: e[1] }
+    else problems.push(`"advance" names the status "${to}", which "statuses" does not list`)
+  }
   let timeline: StatusTimeline | null = null
   const tl = config.timeline
   if (tl && typeof tl === 'object') {
@@ -295,7 +310,35 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
   }
   // The board's columns: the statuses in the order the project gives them, then any other an item has.
   const columns = [...new Set([...written.values(), ...items.map((x) => x.item.column)])]
-  return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, timeline, problems }
+  return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, advance, weighted, timeline, problems }
+}
+
+/**
+ * Moves the items whose criteria are all done or look done to the status the
+ * project names for that, once their specs are read. An item already further
+ * along stays. The percentages follow; the project's file is not touched.
+ */
+export function advanceItems(status: ProjectStatus) {
+  const a = status.advance
+  if (!a) return
+  const items = status.groups.flatMap((g) => g.items)
+  let any = false
+  for (const i of items) {
+    if (!i.parts || !i.parts.total || i.parts.settled < i.parts.total || i.fraction >= a.worth) continue
+    i.moved = i.column
+    i.column = a.to
+    i.fraction = a.worth
+    any = true
+  }
+  if (!any) return
+  const share = (list: StatusItem[], weighted: boolean) => {
+    const total = list.reduce((n, x) => n + (weighted ? x.weight : 1), 0)
+    const done = list.reduce((n, x) => n + x.fraction * (weighted ? x.weight : 1), 0)
+    return { done: round(done), total: round(total), percent: total ? Math.round((done / total) * 100) : 0 }
+  }
+  const byId = new Map(items.map((i) => [i.id, i]))
+  for (const m of status.metrics) if (m.kind === 'weight' || m.kind === 'count') Object.assign(m, share((m.of || []).map((id) => byId.get(id)).filter((i): i is StatusItem => !!i), m.kind === 'weight'))
+  for (const g of status.groups) g.percent = share(g.items, status.weighted).percent
 }
 
 /** A metric by criteria or tasks: how many of its items' parts are done or look done. */
@@ -389,7 +432,7 @@ const inside = (rel: unknown): rel is string => typeof rel === 'string' && !!rel
 export async function readStatus(root: string, base: string, now = Date.now()): Promise<ProjectStatus | null> {
   const config = await json(root, base, STATUS_FILE)
   if (config === undefined) return null
-  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', itemsFile: '', fields: { id: 'id', status: 'status' }, columns: [], metrics: [], groups: [], decisions: [], timeline: null, problems: [why] })
+  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', itemsFile: '', fields: { id: 'id', status: 'status' }, columns: [], metrics: [], groups: [], decisions: [], advance: null, weighted: false, timeline: null, problems: [why] })
   if (config instanceof Error) return broken(config.message)
   if (!config || typeof config !== 'object' || Array.isArray(config)) return broken(`${STATUS_FILE} is not an object`)
   const c = config as StatusConfig

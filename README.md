@@ -156,6 +156,11 @@ old. The GitHub CLI is optional and used for pull requests.
   project against it. With a status file, the plan documents and criteria below
   move under one closed heading.
 
+  A status file can also name the status an item moves to by itself once
+  all its spec's criteria are done or look done (`"advance"`); the card
+  moves, the percentages follow, and the project's file stays as it is until
+  an agent is asked to record it.
+
   The Timeline tab draws the phases' weeks along one axis, each week filled
   as far as it has got and marked with the sessions on it; a week opens onto
   its tasks, specs, sessions and the decisions needed by it. When the status

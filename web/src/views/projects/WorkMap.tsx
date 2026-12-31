@@ -561,8 +561,8 @@ function StatusPanel({ status, rows, onPlan }: { status: ProjectStatus; rows: (i
                           {i.parts.settled}/{i.parts.total}
                         </span>
                       )}
-                      <span className="xs wm-item-status truncate" title={i.status}>
-                        {i.status}
+                      <span className="xs wm-item-status truncate" title={i.moved ? `All its criteria are done or look done, so it is filed under ${i.column}. ${status.itemsFile} still says "${i.status}".` : i.status} data-moved={i.moved || undefined}>
+                        {i.moved ? `${i.column} · written as ${i.status}` : i.status}
                       </span>
                     </button>
                     {i.sessions.length > 0 && rows(i.sessions)}
