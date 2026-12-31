@@ -38,6 +38,8 @@ export interface StatusConfig {
   /** What each status is worth, from 0 to 1. */
   statuses?: Record<string, number>
   metrics?: { title?: string; where?: Where; by?: string; start?: string; end?: string }[]
+  /** The calendar the plan's weeks run on: the day week 1 starts, a week's length in days, and the dates that matter. */
+  timeline?: { start?: string; days?: number; milestones?: { title?: string; date?: string; week?: number }[] }
   decisions?: {
     file?: string
     path?: string
@@ -48,6 +50,8 @@ export interface StatusConfig {
     open?: string[]
     priority?: string
     neededBy?: string
+    /** The field with the number of the week (or sprint) it is needed by. */
+    week?: string
     detail?: string
     kind?: string
     /** The field naming the item it holds up; without it, the items its text names. */
@@ -84,9 +88,19 @@ export interface StatusDecision {
   status: string
   priority: string
   neededBy: string
+  /** The week (or sprint) it is needed by, when the project numbers it. */
+  week: number | null
   detail: string
   kind: string
   items: string[]
+}
+
+export interface StatusTimeline {
+  /** The day week 1 starts, as YYYY-MM-DD. */
+  start: string
+  /** How many days a week (or sprint) is. */
+  days: number
+  milestones: { title: string; date: string }[]
 }
 
 export interface StatusMetric {
@@ -112,6 +126,8 @@ export interface ProjectStatus {
   groups: { name: string; percent: number; items: StatusItem[] }[]
   /** The decisions still waiting, most pressing first. */
   decisions: StatusDecision[]
+  /** The plan's calendar, when the project gives one. */
+  timeline: StatusTimeline | null
   /** What could not be read or made sense of. */
   problems: string[]
 }
@@ -248,7 +264,9 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
       const hay = (d.mentions || [d.title || 'title', 'blocks']).map((k) => text(at(raw, k))).join('\n')
       const on = finders.filter((x) => (d.item ? named.split(/[\s,;]+/).includes(x.item.id) : x.res.some((re) => re.test(hay)))).map((x) => x.item)
       for (const item of on) item.decisions.push(id)
-      decisions.push({ id, title: text(at(raw, d.title || 'title')), status, priority: text(at(raw, d.priority || 'priority')), neededBy: text(at(raw, d.neededBy || 'needed_by')), detail: text(at(raw, d.detail || 'next_step')), kind: text(at(raw, d.kind || 'kind')), items: on.map((x) => x.id) })
+      const wk = at(raw, d.week || 'needed_by_week')
+      const week = wk === null || wk === undefined || wk === '' || !Number.isFinite(Number(wk)) ? null : Number(wk)
+      decisions.push({ id, title: text(at(raw, d.title || 'title')), status, priority: text(at(raw, d.priority || 'priority')), neededBy: text(at(raw, d.neededBy || 'needed_by')), week, detail: text(at(raw, d.detail || 'next_step')), kind: text(at(raw, d.kind || 'kind')), items: on.map((x) => x.id) })
     }
     const rank = (p: string) => {
       const i = PRIORITY.indexOf(p.toLowerCase())
@@ -256,9 +274,28 @@ export function buildStatus(config: StatusConfig, itemsData: unknown, decisionsD
     }
     decisions.sort((a, b) => rank(a.priority) - rank(b.priority))
   }
+  let timeline: StatusTimeline | null = null
+  const tl = config.timeline
+  if (tl && typeof tl === 'object') {
+    const day = (s: unknown) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) && Number.isFinite(Date.parse(s.trim() + 'T00:00:00Z')) ? s.trim() : '')
+    const start = day(tl.start)
+    const days = Number.isFinite(Number(tl.days)) && Number(tl.days) >= 1 ? Math.round(Number(tl.days)) : 7
+    if (!start) problems.push('The timeline needs the day week 1 starts ("timeline": {"start": "2026-01-05"})')
+    else {
+      const milestones: StatusTimeline['milestones'] = []
+      for (const m of Array.isArray(tl.milestones) ? tl.milestones : []) {
+        // A milestone by week is on that week's last day.
+        const date = day(m?.date) || (Number.isFinite(Number(m?.week)) && Number(m?.week) >= 1 ? new Date(Date.parse(start + 'T00:00:00Z') + (Number(m.week) * days - 1) * 86_400_000).toISOString().slice(0, 10) : '')
+        if (date) milestones.push({ title: text(m.title) || date, date })
+        else problems.push(`The milestone "${text(m?.title)}" needs a date ("2026-03-01") or a week`)
+      }
+      milestones.sort((a, b) => a.date.localeCompare(b.date))
+      timeline = { start, days, milestones }
+    }
+  }
   // The board's columns: the statuses in the order the project gives them, then any other an item has.
   const columns = [...new Set([...written.values(), ...items.map((x) => x.item.column)])]
-  return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, problems }
+  return { file: STATUS_FILE, title: config.title || 'Status', itemsFile: f.file || '', fields: { id: field.id, status: field.status }, columns, metrics, groups, decisions, timeline, problems }
 }
 
 /** A metric by criteria or tasks: how many of its items' parts are done or look done. */
@@ -352,7 +389,7 @@ const inside = (rel: unknown): rel is string => typeof rel === 'string' && !!rel
 export async function readStatus(root: string, base: string, now = Date.now()): Promise<ProjectStatus | null> {
   const config = await json(root, base, STATUS_FILE)
   if (config === undefined) return null
-  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', itemsFile: '', fields: { id: 'id', status: 'status' }, columns: [], metrics: [], groups: [], decisions: [], problems: [why] })
+  const broken = (why: string): ProjectStatus => ({ file: STATUS_FILE, title: 'Status', itemsFile: '', fields: { id: 'id', status: 'status' }, columns: [], metrics: [], groups: [], decisions: [], timeline: null, problems: [why] })
   if (config instanceof Error) return broken(config.message)
   if (!config || typeof config !== 'object' || Array.isArray(config)) return broken(`${STATUS_FILE} is not an object`)
   const c = config as StatusConfig

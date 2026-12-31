@@ -156,6 +156,13 @@ old. The GitHub CLI is optional and used for pull requests.
   project against it. With a status file, the plan documents and criteria below
   move under one closed heading.
 
+  The Timeline tab draws the phases' weeks along one axis, each week filled
+  as far as it has got and marked with the sessions on it; a week opens onto
+  its tasks, specs, sessions and the decisions needed by it. When the status
+  file gives the plan's calendar (`"timeline"`: the day week 1 starts, and
+  the milestones), the axis has dates, today is marked, and the page says
+  how far the work is ahead of the calendar or behind it.
+
   Where the project's plan documents lay the work out by week, the Overview
   shows that: each phase (a Markdown file with a "Week by week" table of
   week, work and "done when") with its weeks, and under a week the numbered

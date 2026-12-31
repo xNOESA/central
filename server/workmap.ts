@@ -120,6 +120,8 @@ export interface RoadTask {
 /** A week (or sprint, or milestone) of a roadmap. */
 export interface RoadRow {
   label: string
+  /** The week numbers the label covers. */
+  numbers: number[]
   work: string
   doneWhen: string
   state: TaskState
@@ -445,7 +447,7 @@ function mapRoads(docs: RoadDoc[], roads: Roads, repo: Repo, plans: MapPlan[], s
           return { ref: id, file: p.file, title: p.title, status: p.status, settled: p.tasks.filter((t) => isSettled(t.state)).length, total: p.tasks.length }
         })
       const criteria = row.ids.flatMap((id) => byRef.get(id)?.tasks.map((t) => (t.state === 'in_progress' ? 'partly' : t.state)) || [])
-      out[d].rows[r] = { label: row.label, work: row.work, doneWhen: row.doneWhen, state: row.done ? 'done' : tasks.length ? rollUp(tasks.map((t) => t.state)) : rollUp(criteria), current: false, brief: row.brief, tasks, specs, sessions: [] }
+      out[d].rows[r] = { label: row.label, numbers: row.numbers, work: row.work, doneWhen: row.doneWhen, state: row.done ? 'done' : tasks.length ? rollUp(tasks.map((t) => t.state)) : rollUp(criteria), current: false, brief: row.brief, tasks, specs, sessions: [] }
     }
   }
   // Where the work has reached: the last week with a brief, else the first not yet done.

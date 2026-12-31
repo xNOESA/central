@@ -60,6 +60,15 @@ is('what is wrong is said', st.problems, ['No worth is given for the status "Odd
 is('two items with one id: said', buildStatus({ items: { file: 'rows.json' } }, [{ id: 'a', status: 'Done' }, { id: 'a', status: 'Done' }], undefined).problems, ['More than one item has the id a'])
 is('no items: said too', buildStatus({ items: { file: 'rows.json' } }, { other: 1 }, undefined).problems, ['rows.json has no list of items'])
 
+// ---------- the plan's calendar ----------
+st = buildStatus({ ...CONFIG, timeline: { start: '2026-01-05', milestones: [{ title: 'Launch', week: 6 }, { title: 'Demo', date: '2026-01-23' }] }, decisions: { ...CONFIG.decisions, week: 'week' } }, ROWS, [{ id: 'D-5', title: 'Soon', status: 'Open', week: 3 }, { id: 'D-6', title: 'Whenever', status: 'Open', week: null }], 0)
+is('a timeline: the day week 1 starts, a week of 7 days, milestones by date or by week, in order', st.timeline, { start: '2026-01-05', days: 7, milestones: [{ title: 'Demo', date: '2026-01-23' }, { title: 'Launch', date: '2026-02-15' }] })
+is('a decision has the week it is needed by, when it gives one', st.decisions.map((d) => [d.id, d.week]), [['D-5', 3], ['D-6', null]])
+is('no timeline asked for: none', buildStatus(CONFIG, ROWS, DECISIONS, 0).timeline, null)
+st = buildStatus({ ...CONFIG, timeline: { start: 'next spring' } }, ROWS, DECISIONS, 0)
+is('a timeline without a start day: said', [st.timeline, st.problems], [null, ['The timeline needs the day week 1 starts ("timeline": {"start": "2026-01-05"})']])
+is('a milestone without a day: said', buildStatus({ ...CONFIG, timeline: { start: '2026-01-05', milestones: [{ title: 'Some day' }] } }, ROWS, DECISIONS, 0).problems, ['The milestone "Some day" needs a date ("2026-03-01") or a week'])
+
 // ---------- items from a Markdown table ----------
 const DOC = '# Plan\n\n| Not | This |\n| --- | --- |\n| a | b |\n\n## Feature registry\n\nSome words.\n\n| Id | Feature | Phase | Status |\n| --- | --- | --- | --- |\n| EX-001 | Example limits | 1 | Done |\n| `EX-002` | A \\| B | 2 | In build (week 3) |\n| EX-003 | Later | Later | Draft |\n\nAfter.\n\n| Id | X |\n| --- | --- |\n| no | no |\n'
 const table = parseTable(DOC, 'feature registry')

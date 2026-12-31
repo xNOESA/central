@@ -54,7 +54,7 @@ export function useWorkMap(root: string) {
   return { map, missing, setMap }
 }
 
-const MARK_TITLE: Record<TaskState, string> = {
+export const MARK_TITLE: Record<TaskState, string> = {
   done: 'Done: every step is ticked',
   in_progress: 'In progress',
   looks_done: 'Looks done',
@@ -431,7 +431,7 @@ function Bar({ percent }: { percent: number }) {
   )
 }
 
-function DecisionRow({ d }: { d: StatusDecision }) {
+export function DecisionRow({ d }: { d: StatusDecision }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="wm-decision" data-decision={d.id}>

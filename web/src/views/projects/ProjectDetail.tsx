@@ -20,12 +20,13 @@ import { navigate, useRoute } from '../../lib/router'
 import { setState, toast, useStore } from '../../lib/store'
 import type { Session } from '../../lib/types'
 import { BoardView } from './Board'
+import { TimelineView } from './Timeline'
 import { PlanView } from './Plan'
 import { ProjectSettings } from './ProjectSettings'
 import { WorkMapView } from './WorkMap'
 import { GitLine, openSession, projectHref, remoteWebUrl, type ProjectDetail as Detail, type PullRequest } from './shared'
 
-type Tab = 'overview' | 'board' | 'plan' | 'settings'
+type Tab = 'overview' | 'timeline' | 'board' | 'plan' | 'settings'
 const enc = encodeURIComponent
 
 function useDetail(root: string) {
@@ -312,6 +313,7 @@ export function ProjectDetail({ root }: { root: string }) {
           onChange={setTab}
           items={[
             { value: 'overview', label: 'Overview' },
+            { value: 'timeline', label: 'Timeline' },
             { value: 'board', label: <>Board{boardOpen ? <span className="pj-tab-count">{boardOpen}</span> : null}</> },
             { value: 'plan', label: <>Plan{d?.plan ? <span className="pj-tab-count">{d.plan.label}</span> : null}</> },
             { value: 'settings', label: 'Settings' },
@@ -331,6 +333,7 @@ export function ProjectDetail({ root }: { root: string }) {
       )}
 
       {d && tab === 'overview' && <Overview d={d} liveSessions={live} onNewSession={newSession} />}
+      {d && tab === 'timeline' && <TimelineView root={root} />}
       {d && tab === 'board' && <BoardView root={root} onChange={() => load()} />}
       {d && tab === 'plan' && (
         <PlanView

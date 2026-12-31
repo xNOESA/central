@@ -22,6 +22,7 @@ for (const g of status.groups) {
   for (const i of g.items) by.set(i.status, (by.get(i.status) || 0) + 1)
   console.log(`  ${String(g.percent).padStart(3)}%  ${g.name || '(no group)'}: ${[...by].map(([s, n]) => `${n} ${s || '(no status)'}`).join(', ')}`)
 }
+if (status.timeline) console.log(`\n  Timeline: week 1 starts ${status.timeline.start}, ${status.timeline.milestones.length} milestones; ${status.decisions.filter((d) => d.week !== null).length} waiting decisions give a week`)
 const loose = status.decisions.filter((d) => !d.items.length).length
 if (status.decisions.length) console.log(`\n  ${status.decisions.length - loose} of ${status.decisions.length} waiting decisions name an item`)
 if (status.problems.length) {

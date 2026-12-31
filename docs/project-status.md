@@ -76,6 +76,10 @@ heading row writes it; case does not matter, so a column "Id" is the
     { "title": "Demo", "where": { "milestones": "Demo" }, "by": "count" },
     { "title": "Calendar", "start": "2026-01-05", "end": "2026-06-26" }
   ],
+  "timeline": {
+    "start": "2026-01-05",
+    "milestones": [{ "title": "Demo", "week": 8 }, { "title": "Launch", "date": "2026-06-26" }]
+  },
   "decisions": { "file": "plan/decisions.json", "open": ["Open", "Waiting"] }
 }
 ```
@@ -106,9 +110,15 @@ heading row writes it; case does not matter, so a column "Id" is the
 
   Without `metrics` there is one, "Overall". Each group also shows its own
   percentage.
+- **`timeline`**: the calendar the plan's numbered weeks run on, for the
+  Timeline below. `start` is the day week 1 starts (an ISO date); `days`
+  is how long a week, or sprint, is (7 without it). `milestones` are the
+  dates that matter, each with a `title` and a `date`, or a `week`, which
+  puts it on that week's last day.
 - **`decisions`**: `file` is required when the section is there. Fields,
   with their default names: `id`, `title`, `status`, `priority`,
-  `neededBy` (`needed_by`), `detail` (`next_step`), `kind`. `open` lists
+  `neededBy` (`needed_by`), `week` (`needed_by_week`, the number of the
+  week it is needed by), `detail` (`next_step`), `kind`. `open` lists
   the statuses that still wait; without it, every status but the finished
   ones above. A decision is shown on an item when the text of its
   `mentions` fields (default: its title and `blocks`) names the item's id
@@ -128,6 +138,24 @@ Nothing is declared for this; Central works it out, in this order:
 
 So for sessions to land well: give each session its own worktree, name the
 branch after the item, and keep the item ids the same as the spec ids.
+
+## The timeline
+
+A project's Timeline tab lays its phases along one axis of weeks. A phase
+is a plan document with a "Week by week" table (Week, Work, Done when, and
+if the project keeps one, Status); a week's brief is `week-<n>.md` beside
+it. Each week is a block: filled when it is done (its Status cell says so,
+or every task of its brief is ticked or merged), and otherwise filled as
+far as its brief's tasks, or the criteria of the specs it names, have got.
+A block shows how many sessions are on it, and opens onto its tasks, its
+specs, those sessions and the decisions needed by that week.
+
+With `timeline` in the status file the axis has dates, today is marked,
+the milestones are drawn, and the page says which week the calendar is in
+and which week the work has reached. Decisions waiting sit on the week
+their `week` field gives, and stand out once that week has passed. Without
+`timeline` the weeks are drawn by number alone; without week-by-week
+documents, the calendar, milestones and decisions are.
 
 ## The board
 

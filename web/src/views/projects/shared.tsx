@@ -166,6 +166,8 @@ export interface RoadTask {
 }
 export interface RoadRow {
   label: string
+  /** Absent from a server not yet restarted. */
+  numbers?: number[]
   work: string
   doneWhen: string
   state: TaskState
@@ -203,6 +205,7 @@ export interface StatusDecision {
   status: string
   priority: string
   neededBy: string
+  week?: number | null
   detail: string
   kind: string
   items: string[]
@@ -225,6 +228,7 @@ export interface ProjectStatus {
   metrics: StatusMetric[]
   groups: { name: string; percent: number; items: StatusItem[] }[]
   decisions: StatusDecision[]
+  timeline?: { start: string; days: number; milestones: { title: string; date: string }[] } | null
   problems: string[]
 }
 export interface WorkMap {
